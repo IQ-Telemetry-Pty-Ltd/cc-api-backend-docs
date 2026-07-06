@@ -20,7 +20,7 @@ info:
     name: Ryan Pomario
     email: ryan@iqt.co.za
 
-  version: 1.1.7
+  version: 1.3.0
 
 externalDocs:
   description: Click here to learn more about Payway.
@@ -110,6 +110,19 @@ tags:
     description: Endpoints that relate access templates.
   - name: Quotas
     description: Endpoints that relate quotas.
+  - name: Configs
+    description: Endpoints that relate configs.
+  - name: Telemetry Devices
+    description: Endpoints that relate telemetry devices.
+  - name: Telemetry Utilities
+    description: Endpoints that relate telemetry utilities.
+  - name: Telemetry Utility Types
+    description: Endpoints that relate to telemetry utility types.
+  - name: Utility Reports
+    description: Endpoints that relate to utility reports.
+  - name: Imports
+    description: Endpoints that allow for CSV data imports.
+
 
 x-tagGroups:
   - name: Access Controls & User Management
@@ -138,6 +151,7 @@ x-tagGroups:
       - Access Levels
       - QR Codes
       - Ota
+      - Configs
 
   - name: Hierarchical Platform Structure
     tags:
@@ -161,6 +175,8 @@ x-tagGroups:
       - Refunds
       - Bookings
       - Notifications
+      - Telemetry Utilities
+      - Imports
   - name: Dashboards
     tags:
       - Transactions Totals By Provider In Period
@@ -175,6 +191,14 @@ x-tagGroups:
       - Top Devices With Connectivity Problems
       - Top Pos Types With Connectivity Problems
       - Count Of Devices Inside Percentiles Connectivity Issues
+  - name: Utilities
+    tags:
+      - Telemetry Utility Types
+      - Utilities Total By Site
+      - Utilities Total Devices By Current Status
+      - Utilities Totals Current Previous
+      - Utilities Transactions Totals Current Previous
+      - Utilities Transactions Perc Escrow Current Previous
   - name: Biometrics
     tags:
       - Facial Biometrics
@@ -184,6 +208,7 @@ x-tagGroups:
   - name: Kiosks & Other Devices.
     tags:
       - Kiosks
+      - Telemetry Devices
 
 servers:
   - url: '{scheme}://payway3.iqt.co.za/{version}/api'
@@ -290,7 +315,10 @@ paths:
                           "password_reset": true,
                           "super_admin": true,
                           "platform_admin": false,
-                          "active": true
+                          "active": true,
+                          "currency_codes": [
+                            "ZAR"
+                          ]
                         }
                       ],
                       "access": [
@@ -433,7 +461,7 @@ paths:
                   minimum: 0
                 action:
                   type: string
-                  enum: [ "read", "create", "delete", "update" ]
+                  enum: [ "read", "create", "delete", "update", "view" ]
               required: [ "name", "operation_id", "can_access", "module_fk", "action" ]
       responses:
         '401':
@@ -782,7 +810,8 @@ paths:
                         },
                         "organisations": {
                           "id": 10,
-                          "name": "Chilli Mobile"
+                          "name": "Chilli Mobile",
+                          "currency_code": "ZAR"
                         },
                         "access_levels": {
                           "id": 9,
@@ -855,7 +884,8 @@ paths:
                         },
                         "organisations": {
                           "id": 10,
-                          "name": "Chilli Mobile"
+                          "name": "Chilli Mobile",
+                          "currency_code": "ZAR"
                         },
                         "access_levels": {
                           "id": 9,
@@ -971,7 +1001,8 @@ paths:
                         },
                         "organisations": {
                           "id": 10,
-                          "name": "Chilli Mobile"
+                          "name": "Chilli Mobile",
+                          "currency_code": "ZAR"
                         },
                         "access_levels": {
                           "id": 9,
@@ -1002,6 +1033,7 @@ paths:
       operationId: deleteRoles
       x-tag-permissions:
         - roles
+        - users
       responses:
         '401':
           description: Authorization information is missing or invalid.
@@ -1095,7 +1127,7 @@ paths:
                   example: John Doe
                   minLength: 1
                   maxLength: 50
-                  pattern: ^[A-Za-z0-9]+[A-Za-z 0-9]*$
+                  pattern: ^[A-Za-z0-9]+[A-Za-z 0-9 -]*$
                 email:
                   type: string
                   example: 'john.doe@gmail.com'
@@ -1112,10 +1144,9 @@ paths:
                   pattern: ^((\+|\d)[0-9]{1,16})?$
                 currency:
                   type: string
-                  example: "$"
-                  maxLength: 5
-                  minLength: 1
-                  pattern: '(?:ZAR|USD|EUR)'
+                  example: 'USD'
+                  maxLength: 3
+                  minLength: 3
                   description: Defines the type of current a user is using.
                 delimiter:
                   type: string
@@ -1203,6 +1234,114 @@ paths:
                     "timestamp": 1723108298846
                   }
 
+  '/users/default_proxy_users':
+    post:
+      tags:
+        - Data
+        - Users
+      summary: Create default proxy users for an organisation
+      description: |-
+        This endpoint will create two proxy users and two roles for an organisation.
+        One for the cashless kiosk and one for the customer wallet.
+      operationId: createDefaultProxyUsers
+      x-tag-permissions:
+        - users
+        - roles
+        - companies
+        - organisations
+        - resellers
+        - templates
+      requestBody:
+        required: true
+        content:
+          'application/json':
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                reseller_id:
+                  type: integer
+                organisation_id:
+                  type: integer
+                company_id:
+                  type: integer
+                currency:
+                  type: string
+                  maxLength: 3
+                  minLength: 3
+                template:
+                  type: string
+              required: [ "reseller_id", "organisation_id", "company_id", "currency", "template" ]
+      responses:
+        '200':
+          description: Returns the created users
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/UsersResponse"
+                example:
+                  {
+                    "success": true,
+                    "data": [
+                      {
+                        "id": 1,
+                        "contact_number": "+278249563295",
+                        "email": "test@iqt.co.za",
+                        "email_verified": true,
+                        "last_login_at": "2024-08-13T09:08:29.000Z",
+                        "last_login_error": "success",
+                        "currency": "R",
+                        "delimiter": ";",
+                        "displayname": "Test IQT",
+                        "sidebar_toggled": false,
+                        "firebase_id": "B8vGoIA23aN74K78HEdPpT9hpX93",
+                        "proxy_user": false,
+                        "super_admin": true,
+                        "platform_admin": false,
+                        "password_reset": true,
+                        "token": "HIDDEN",
+                        "qr_code": "PAYWAY|3|TOKEN|AA67SNERIA9",
+                        "active": true,
+                        "resellers": {
+                          "id": [
+                            1
+                          ],
+                          "name": [
+                            "IQ Telemetry (Pty) Ltd"
+                          ]
+                        },
+                        "organisations": {
+                          "id": [
+                            7
+                          ],
+                          "name": [
+                            "IQ Telemetry Test Account"
+                          ]
+                        },
+                        "roles": {
+                          "id": [
+                            11
+                          ],
+                          "name": [
+                            "Admin Role"
+                          ]
+                        },
+                        company_id_list: [ ]
+                      }
+                    ],
+                    "entries": 1,
+                    "total_count": null,
+                    "timestamp": 1723108298846
+                  }
+        '400':
+          description: Bad request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
   '/users/{id}':
     get:
       tags:
@@ -1272,7 +1411,16 @@ paths:
                           "name": [
                             "IQ Telemetry Test Account"
                           ]
-                        }
+                        },
+                        "roles": {
+                          "id": [
+                            11
+                          ],
+                          "name": [
+                            "Admin Role"
+                          ]
+                        },
+                        company_id_list: [ ]
                       }
                     ],
                     "entries": 1,
@@ -1301,7 +1449,7 @@ paths:
                   example: John Doe
                   maxLength: 50
                   minLength: 1
-                  pattern: ^[A-Za-z0-9]+[A-Za-z 0-9]*$
+                  pattern: ^[A-Za-z0-9]+[A-Za-z 0-9 -]*$
                 email:
                   type: string
                   maxLength: 320
@@ -1317,10 +1465,9 @@ paths:
                   pattern: ^((\+|\d)[0-9]{1,16})?$
                 currency:
                   type: string
-                  example: "$"
-                  maxLength: 5
-                  pattern: '(?:ZAR|USD|EUR)'
-                  minLength: 1
+                  example: 'USD'
+                  maxLength: 3
+                  minLength: 3
                   description: Defines the type of current a user is using.
                 delimiter:
                   type: string
@@ -1371,24 +1518,23 @@ paths:
                   "data": [
                     {
                       "id": 1,
-                      "displayname": "IQT Test",
+                      "contact_number": "+278249563295",
                       "email": "test@iqt.co.za",
                       "email_verified": true,
-                      "contact_number": "+27624574394",
-                      "last_login_at": "2024-06-06T08:06:21.000Z",
-                      "active": true,
-                      "google_id": null,
-                      "token": "HIDDEN",
-                      "last_login_error": "Error: Email verification is required before this user can fully authenticate. An email has been sent to ryantest@iqt.co.za",
-                      "sidebar_toggled": false,
-                      "firebase_id": "Z7AyWWTA9888Ud8KIOV2YfrjlFT4O2",
+                      "last_login_at": "2024-08-13T09:08:29.000Z",
+                      "last_login_error": "success",
                       "currency": "R",
                       "delimiter": ";",
-                      "super_admin": false,
+                      "displayname": "Test IQT",
+                      "sidebar_toggled": false,
+                      "firebase_id": "B8vGoIA23aN74K78HEdPpT9hpX93",
+                      "proxy_user": false,
+                      "super_admin": true,
                       "platform_admin": false,
                       "password_reset": true,
+                      "token": "HIDDEN",
                       "qr_code": "PAYWAY|3|TOKEN|AA67SNERIA9",
-                      "proxy_user": false,
+                      "active": true,
                       "resellers": {
                         "id": [
                           1
@@ -1404,10 +1550,20 @@ paths:
                         "name": [
                           "IQ Telemetry Test Account"
                         ]
-                      }
+                      },
+                      "roles": {
+                        "id": [
+                          11
+                        ],
+                        "name": [
+                          "Admin Role"
+                        ]
+                      },
+                      company_id_list: [ ]
                     }
                   ],
                   "entries": 1,
+                  "total_count": null,
                   "timestamp": 1723108298846
                 }
     delete:
@@ -1702,6 +1858,7 @@ paths:
                   }
     parameters:
       - $ref: "#/components/parameters/idParam"
+      - $ref: "#/components/parameters/orderParam"
 
   '/user_access/{id}':
     get:
@@ -2646,7 +2803,7 @@ paths:
                 user_id:
                   type: integer
                   example: 105
-                  description: Customer needs to be linked to a user, usually a proxy user, for access control.
+                  description: The id of the proxy user (service account).
                 blocked:
                   type: boolean
                   description: Prevents user from accessing the API.
@@ -2665,10 +2822,52 @@ paths:
                   type: integer
                   example: 5
                   description: Amount of times a login request has been sent.
-                mifare_card_number:
-                  type: string
-                  example: "38362837a8aam332"
-                  maxLength: 45
+                cardholder:
+                  type: object
+                  description: |-
+                    If this object is provided, the customers initial card can be created and customized.
+                    Any data that is not provided in the cardholder object will automatically be generated or taken from
+                    the customers values. e.g if the first name is not explicitly set in the cardholder object, it will be
+                    taken from the customer information.
+
+                  properties:
+                    negative_credit_allowed:
+                      type: boolean
+                      description: If set, the card wallet balance will be allowed to go into negative credits.
+                    throttle_multiple_requests:
+                      type: boolean
+                      description: |-
+                        If set (default), multiple requests for the card at the same POS terminal will be throttled to prevent
+                        "double-tapping".
+                    balance_accumulate:
+                      type: boolean
+                      description: At the end of each month, card wallet balances are re-calculated.  If this is set, then
+                        any un-used credits are included in the calculation.
+                    cost_centre:
+                      type: string
+                      description: For reporting purposes.  Cards can be allocated to various Cost Centres
+                      example: STUDENT, MAINTENANCE
+                      maxLength: 45
+                    topup_value:
+                      type: number
+                      description: This is the amount the will be either added to the wallet balance, if balance_accumulate is set,
+                        or the value that will be used to set the wallet balance at month end.
+                      minimum: 0
+                    topup_reoccurrence:
+                      type: boolean
+                      description: If set, the card wallet will automatically be reset on month end in accordance with the rules set
+                        above.
+                    link_sites:
+                      type: boolean
+                      description: When we create this cardholder, should we automatically link them in the cardholder_sites table?
+                    sites:
+                      type: array
+                      description: Array of sites that the cardholder should be linked to. Linking table "cardholders_sites".
+                      properties:
+                        items:
+                          type: integer
+                    active:
+                      type: boolean
       responses:
         '401':
           description: Authorization information is missing or invalid.
@@ -2833,6 +3032,78 @@ paths:
       - $ref: "#/components/parameters/greaterThanParam"
       - $ref: "#/components/parameters/smallerThanEqualParam"
       - $ref: "#/components/parameters/greaterThanEqualParam"
+
+  '/customers/bank_card':
+    post:
+      tags:
+        - Data
+        - Customers
+      summary: Create object bank cards for customer
+      description: |-
+        This endpoint will tokenize and return the GUID of the bank card a user has entered.
+        
+        This data is not stored on the server.
+        Only integrated with CallPay at the moment, and requires a valid callpay company provider setup.
+      
+
+      operationId: createCustomersBankCard
+      x-tag-permissions:
+        - customers
+        - companies
+      requestBody:
+        required: true
+        content:
+          'application/json':
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                customer_id:
+                  type: number
+                pan:
+                  type: string
+                expiry:
+                  type: string
+                cvv:
+                  type: string
+              required: [ "customer_id", "pan", "expiry", "cvv" ]
+      responses:
+        '401':
+          description: Authorization information is missing or invalid.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UnauthorizedResponse"
+        '400':
+          description: Bad request.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        '200':
+          description: Returns bank card object for customer created by query
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/CustomersBankCardResponse"
+                example:
+                  {
+                    "success": true,
+                    "data": [
+                      {
+                        "customer_id": 1,
+                        "card_guid": "AAABV783-845B-60AP-99IQ-EOEIU78WN",
+                        "masked_pan": "000000******0000",
+                        "expiry": "01-2040",
+                        "merchant_reference": "CUID-68-4259d89ah7f8a3e6d3eba09abla2bc7025200d2-V29064481"
+                      }
+                    ],
+                    "entries": 1,
+                    "total_count": null,
+                    "timestamp": 1723108298846
+                  }
 
   '/customers/biometrics/face/{id}':
     put:
@@ -3025,9 +3296,23 @@ paths:
                   type: string
                   example: 'https://google.com/image.png'
                   description: Link to png used for logo
+                support_contact_number:
+                  type: string
+                  example: '+27876545611'
+                  maxLength: 20
+                  pattern: ^((\+|\d)[0-9]{1,16})?$
+                  minLength: 0
+                  description: The contact number used in templates for phone support
+                support_email:
+                  type: string
+                  example: 'john.doe@gmail.com'
+                  maxLength: 320
+                  minLength: 1
+                  pattern: '^[a-zA-Z0-9_.+-]+@[a-zA-Z0-9-]+\.[a-zA-Z0-9-.]+$'
+                  description: The email used in templates for email support
                 active:
                   type: boolean
-              required: [ "name", "address", "contact_number", "contact_person", "lat_lng", "active" ]
+              required: [ "name", "address", "contact_number", "contact_person", "lat_lng", "support_contact_number", "support_email", "active" ]
       responses:
         '401':
           description: Authorization information is missing or invalid.
@@ -3060,6 +3345,9 @@ paths:
                         "contact_number": "+2712795494",
                         "contact_person": "John Doe",
                         "lat_lng": "-18.08011,-34.73830",
+                        "logo_url": "https://google.com",
+                        "support_contact_number": "+2712795494",
+                        "support_email": "joe@support.com",
                         "active": true
                       }
                     ],
@@ -3110,6 +3398,8 @@ paths:
                         "contact_person": "John Doe",
                         "lat_lng": "-18.08011,-34.73830",
                         "logo_url": "https://google.com",
+                        "support_contact_number": "+2712795494",
+                        "support_email": "joe@support.com",
                         "active": true
                       }
                     ],
@@ -3161,6 +3451,20 @@ paths:
                   example: "-18.08011,-34.73830"
                   pattern: '^[-+]?([1-8]?\d(\.\d+)?|90(\.0+)?),\s*[-+]?(180(\.0+)?|((1[0-7]\d)|([1-9]?\d))(\.\d+)?)$'
                   minLength: 1
+                support_contact_number:
+                  type: string
+                  example: '+27876545611'
+                  maxLength: 20
+                  pattern: ^((\+|\d)[0-9]{1,16})?$
+                  minLength: 0
+                  description: The contact number used in templates for phone support
+                support_email:
+                  type: string
+                  example: 'john.doe@gmail.com'
+                  maxLength: 320
+                  minLength: 1
+                  pattern: '^[a-zA-Z0-9_.+-]+@[a-zA-Z0-9-]+\.[a-zA-Z0-9-.]+$'
+                  description: The email used in templates for email support
                 logo_url:
                   type: string
                   example: 'https://google.com/image.png'
@@ -3200,6 +3504,8 @@ paths:
                         "contact_person": "John Doe",
                         "lat_lng": "-18.08011,-34.73830",
                         "logo_url": "https://google.com",
+                        "support_contact_number": "+2712795494",
+                        "support_email": "joe@support.com",
                         "active": true
                       }
                     ],
@@ -3463,6 +3769,10 @@ paths:
                   type: string
                   example: 'https://google.com/image.png'
                   description: Link to png used for logo
+                currency_code:
+                  type: string
+                  maxLength: 3
+                  description: Currency code, eg. ZAR, USD, etc..
                 active:
                   type: boolean
               required: [ "name", "address", "contact_number", "contact_person", "reseller_id", "active" ]
@@ -3499,6 +3809,7 @@ paths:
                         "contact_person": "John Doe",
                         "lat_lng": "-18.08011,-34.73830",
                         "logo_url": "https://google.com",
+                        "currency_code": "ZAR",
                         "active": true,
                         "resellers": {
                           "id": [
@@ -3560,6 +3871,7 @@ paths:
                         "contact_person": "John Doe",
                         "lat_lng": "-18.08011,-34.73830",
                         "url_logo": "https://google.com",
+                        "currency_code": "ZAR",
                         "active": true,
                         "resellers": {
                           "id": [
@@ -3632,6 +3944,10 @@ paths:
                   type: string
                   example: 'https://google.com/image.png'
                   description: Link to png used for logo
+                currency_code:
+                  type: string
+                  maxLength: 3
+                  description: Currency code, eg. ZAR, USD, etc..
                 active:
                   type: boolean
 
@@ -3668,6 +3984,7 @@ paths:
                         "contact_person": "John Doe",
                         "lat_lng": "-18.08011,-34.73830",
                         "logo_url": "https://google.com",
+                        "currency_code": "ZAR",
                         "active": true,
                         "resellers": {
                           "id": [
@@ -4061,6 +4378,7 @@ paths:
         - resellers
         - organisations
         - companies
+        - quotas
       requestBody:
         required: true
         content:
@@ -4116,6 +4434,10 @@ paths:
                 support_text:
                   type: string
                   description: Support text to be displayed for apps.
+                booking_blocked_text:
+                  type: string
+                  maxLength: 150
+                  description: Support text to be displayed for blocked bookings.
                 active:
                   type: boolean
               required: [ "name", "address", "contact_number", "contact_person", "organisation_id", "active" ]
@@ -4155,6 +4477,7 @@ paths:
                         "logo_url": "https://google.com",
                         "sap": "BE566492",
                         "support_text": null,
+                        "booking_blocked_text": null,
                         "active": true,
                         "resellers": {
                           "id": [
@@ -4225,6 +4548,7 @@ paths:
                         "logo_url": "https://google.com",
                         "sap": "BE566492",
                         "support_text": null,
+                        "booking_blocked_text": null,
                         "active": true,
                         "resellers": {
                           "id": [
@@ -4312,6 +4636,10 @@ paths:
                 support_text:
                   type: string
                   description: Support text to be displayed for apps.
+                booking_blocked_text:
+                  type: string
+                  maxLength: 150
+                  description: Support text to be displayed for blocked bookings.
                 active:
                   type: boolean
       responses:
@@ -4349,6 +4677,7 @@ paths:
                         "logo_url": "https://google.com",
                         "sap": "BE566492",
                         "support_text": null,
+                        "booking_blocked_text": null,
                         "active": true,
                         "resellers": {
                           "id": [
@@ -4930,8 +5259,8 @@ paths:
                         "mdb_online": true,
                         "minutes_connected": "0.00",
                         "multiplier": 1,
-                        "name": "1STFloor",
-                        "password": "L$36o",
+                        "name": "Wifi",
+                        "password": "Password",
                         "peer_host": "0.0.0.0",
                         "polling_frequency": 30,
                         "protocol": "unknown",
@@ -4965,7 +5294,8 @@ paths:
                         },
                         "organisations": {
                           "id": 5,
-                          "name": "Supreme Vending"
+                          "name": "Supreme Vending",
+                          "currency_code": "USD"
                         },
                         "companies": {
                           "id": 5,
@@ -5063,8 +5393,8 @@ paths:
                         "mdb_online": true,
                         "minutes_connected": "0.00",
                         "multiplier": 1,
-                        "name": "1STFloor",
-                        "password": "L$36o",
+                        "name": "Wifi",
+                        "password": "Password",
                         "peer_host": "0.0.0.0",
                         "polling_frequency": 30,
                         "protocol": "unknown",
@@ -5098,7 +5428,8 @@ paths:
                         },
                         "organisations": {
                           "id": 5,
-                          "name": "Supreme Vending"
+                          "name": "Supreme Vending",
+                          "currency_code": "USD"
                         },
                         "companies": {
                           "id": 5,
@@ -5281,8 +5612,8 @@ paths:
                         "mdb_online": true,
                         "minutes_connected": "0.00",
                         "multiplier": 1,
-                        "name": "1STFloor",
-                        "password": "L$36o",
+                        "name": "Wifi",
+                        "password": "Password",
                         "peer_host": "0.0.0.0",
                         "polling_frequency": 30,
                         "protocol": "unknown",
@@ -5316,7 +5647,8 @@ paths:
                         },
                         "organisations": {
                           "id": 5,
-                          "name": "Supreme Vending"
+                          "name": "Supreme Vending",
+                          "currency_code": "USD"
                         },
                         "companies": {
                           "id": 5,
@@ -5509,6 +5841,500 @@ paths:
                     "timestamp": 1723108298846
                   }
 
+  '/telemetry/devices':
+    post:
+      tags:
+        - Data
+        - Telemetry Devices
+      summary: Create object for telemetry device
+      description: |-
+        Telemetry devices are physical WiFi based modems used to connect physical hardware to the Payway system. The goal,
+        to monitor and report data points from machines they are connected to.
+        **A telemetry device may only be linked to ONE parent Site.**
+
+      operationId: createTelemetryDevices
+      x-tag-permissions:
+        - sites
+        - telemetry_devices
+        - resellers
+        - organisations
+        - companies
+        - sites
+        - asset_states
+      requestBody:
+        required: true
+        content:
+          'application/json':
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                name:
+                  type: string
+                  maxLength: 50
+                uid:
+                  type: string
+                  maxLength: 50
+                  pattern: ^[a-zA-Z0-9]+$
+                  minLength: 1
+                  description: Unique identification for the device.
+                  example: 'ae23db32'
+                site_id:
+                  type: integer
+                utility_type_id:
+                  type: integer
+                polling_frequency:
+                  type: integer
+                  description: Expected number of polled calls from the device.
+                conversion_factor:
+                  type: number
+                  description: The conversion factor for the telemetry device
+                time_zone:
+                  type: integer
+                  description: Timezone offset of the device in hours.
+                ssid:
+                  oneOf:
+                    - type: string
+                      maxLength: 32
+                      pattern: '^[\x20-\x7E]{1,32}$'
+                      description: Service Set Identifier for WiFi devices.
+                    - type: string
+                      minLength: 0
+                      maxLength: 0
+                password:
+                  type: string
+                  maxLength: 64
+                  description: Service Set Identifier password for WiFi Devices.
+                asset_state_id:
+                  type: integer
+                serial_number:
+                  type: string
+                  maxLength: 100
+                  description: Serial number of the physical machine.
+                  example: 'SWMN20045XY2323223'
+                active:
+                  type: boolean
+              required: [ "name", "uid", "site_id", "asset_state_id" ]
+      responses:
+        '401':
+          description: Authorization information is missing or invalid.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UnauthorizedResponse"
+        '400':
+          description: Bad request.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        '200':
+          description: Returns device object created by query
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/TelemetryDevicesResponse"
+                example:
+                  {
+                    "success": true,
+                    "data": [
+                      {
+                        "id": 1,
+                        "name": "Test Device",
+                        "uid": "869867e245309",
+                        "polling_frequency": 15,
+                        "conversion_factor": "1.00",
+                        "time_zone": 2,
+                        "time_offset": 0,
+                        "firmware_version": null,
+                        "life_days": 0,
+                        "ssid": "Wifi",
+                        "password": "Wifi",
+                        "connected_at": "never",
+                        "peer_host": "0.0.0.0",
+                        "async_ratio": "0.00",
+                        "protocol": "unknown",
+                        "channels": 0,
+                        "minutes_connected": "0.00",
+                        "heartbeat_rate": "0.00",
+                        "status_code": 99,
+                        "multiplier": 1,
+                        "divider": 2,
+                        "csq": null,
+                        "created_at": "2026-01-19T06:08:52.283Z",
+                        "serial_number": "ABC123",
+                        "online": false,
+                        "last_online": null,
+                        "last_update_date": null,
+                        "active": false,
+                        "resellers": {
+                          "id": [
+                            1
+                          ],
+                          "name": [
+                            "IQ Telemetry (Pty) Ltd"
+                          ],
+                          "id_name": [
+                            "1,IQ Telemetry (Pty) Ltd"
+                          ]
+                        },
+                        "organisations": {
+                          "id": 5,
+                          "name": "Supreme Vending"
+                        },
+                        "companies": {
+                          "id": 5,
+                          "name": "Supreme Vending"
+                        },
+                        "sites": {
+                          "id": 5,
+                          "name": "CSG"
+                        },
+                        "status_codes": {
+                          "id": 38,
+                          "name": "AVAILABLE",
+                          "code": 99
+                        },
+                        "asset_states": {
+                          "id": 1,
+                          "name": "Testing 12"
+                        },
+                        "utility_types": {
+                          "id": 2,
+                          "name": "electricity"
+                        }
+                      }
+                    ],
+                    "entries": 1,
+                    "total_count": null,
+                    "timestamp": 1723108298846
+                  }
+
+  '/telemetry/devices/{id}':
+    get:
+      tags:
+        - Data
+        - Telemetry Devices
+      operationId: getTelemetryDevices
+      x-tag-permissions:
+        - sites
+        - telemetry_devices
+        - resellers
+        - organisations
+        - companies
+        - sites
+        - asset_states
+      summary: Get object for telemetry devices
+      responses:
+        '401':
+          description: Authorization information is missing or invalid.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UnauthorizedResponse"
+        '400':
+          description: Bad request.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        '200':
+          description: Returns an array of "device" items from the database
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/TelemetryDevicesResponse"
+                example:
+                  {
+                    "success": true,
+                    "data": [
+                      {
+                        "id": 1,
+                        "name": "Test Device",
+                        "uid": "869867e245309",
+                        "polling_frequency": 15,
+                        "conversion_factor": "1.00",
+                        "time_zone": 2,
+                        "time_offset": 0,
+                        "firmware_version": null,
+                        "life_days": 0,
+                        "ssid": "Wifi",
+                        "password": "Wifi",
+                        "connected_at": "never",
+                        "peer_host": "0.0.0.0",
+                        "async_ratio": "0.00",
+                        "protocol": "unknown",
+                        "channels": 0,
+                        "minutes_connected": "0.00",
+                        "heartbeat_rate": "0.00",
+                        "status_code": 99,
+                        "multiplier": 1,
+                        "divider": 2,
+                        "csq": null,
+                        "created_at": "2026-01-19T06:08:52.283Z",
+                        "serial_number": "ABC123",
+                        "online": false,
+                        "last_online": null,
+                        "last_update_date": null,
+                        "active": false,
+                        "resellers": {
+                          "id": [
+                            1
+                          ],
+                          "name": [
+                            "IQ Telemetry (Pty) Ltd"
+                          ],
+                          "id_name": [
+                            "1,IQ Telemetry (Pty) Ltd"
+                          ]
+                        },
+                        "organisations": {
+                          "id": 5,
+                          "name": "Supreme Vending"
+                        },
+                        "companies": {
+                          "id": 5,
+                          "name": "Supreme Vending"
+                        },
+                        "sites": {
+                          "id": 5,
+                          "name": "CSG"
+                        },
+                        "status_codes": {
+                          "id": 38,
+                          "name": "AVAILABLE",
+                          "code": 99
+                        },
+                        "asset_states": {
+                          "id": 1,
+                          "name": "Testing 12"
+                        },
+                        "utility_types": {
+                          "id": 2,
+                          "name": "electricity"
+                        }
+                      }
+                    ],
+                    "entries": 1,
+                    "total_count": null,
+                    "timestamp": 1723108298846
+                  }
+    put:
+      tags:
+        - Data
+        - Telemetry Devices
+      summary: Update object for telemetry devices
+      operationId: updateTelemetryDevices
+      x-tag-permissions:
+        - sites
+        - telemetry_devices
+        - resellers
+        - organisations
+        - companies
+        - sites
+        - asset_states
+      requestBody:
+        required: true
+        content:
+          'application/json':
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                name:
+                  type: string
+                  maxLength: 50
+                  example:
+                uid:
+                  type: string
+                  maxLength: 50
+                  pattern: ^[a-zA-Z0-9]+$
+                  minLength: 1
+                  description: Unique identification for the device.
+                  example: 'ae23db32'
+                site_id:
+                  type: integer
+                utility_type_id:
+                  type: integer
+                polling_frequency:
+                  type: integer
+                  description: Expected number of polled calls from the device.
+                conversion_factor:
+                  type: number
+                  description: The conversion factor
+                time_zone:
+                  type: integer
+                  description: Timezone offset of the device in hours.
+                ssid:
+                  oneOf:
+                    - type: string
+                      maxLength: 32
+                      pattern: '^[\x20-\x7E]{1,32}$'
+                      description: Service Set Identifier for WiFi devices.
+                    - type: string
+                      minLength: 0
+                      maxLength: 0
+                password:
+                  type: string
+                  maxLength: 64
+                  description: Service Set Identifier password for WiFi Devices.
+                asset_state_id:
+                  type: integer
+                serial_number:
+                  type: string
+                  maxLength: 100
+                  description: Serial number of the physical machine.
+                  example: 'SWMN20045XY2323223'
+                active:
+                  type: boolean
+      responses:
+        '401':
+          description: Authorization information is missing or invalid.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UnauthorizedResponse"
+        '400':
+          description: Bad request.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        '200':
+          description: Returns an array of "device" items updated by query
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/TelemetryDevicesResponse"
+                example:
+                  {
+                    "success": true,
+                    "data": [
+                      {
+                        "id": 1,
+                        "name": "Test Device",
+                        "uid": "869867e245309",
+                        "polling_frequency": 15,
+                        "conversion_factor": "1.00",
+                        "time_zone": 2,
+                        "time_offset": 0,
+                        "firmware_version": null,
+                        "life_days": 0,
+                        "ssid": "Wifi",
+                        "password": "Wifi",
+                        "connected_at": "never",
+                        "peer_host": "0.0.0.0",
+                        "async_ratio": "0.00",
+                        "protocol": "unknown",
+                        "channels": 0,
+                        "minutes_connected": "0.00",
+                        "heartbeat_rate": "0.00",
+                        "status_code": 99,
+                        "multiplier": 1,
+                        "divider": 2,
+                        "csq": null,
+                        "created_at": "2026-01-19T06:08:52.283Z",
+                        "serial_number": "ABC123",
+                        "online": false,
+                        "last_online": null,
+                        "last_update_date": null,
+                        "active": false,
+                        "resellers": {
+                          "id": [
+                            1
+                          ],
+                          "name": [
+                            "IQ Telemetry (Pty) Ltd"
+                          ],
+                          "id_name": [
+                            "1,IQ Telemetry (Pty) Ltd"
+                          ]
+                        },
+                        "organisations": {
+                          "id": 5,
+                          "name": "Supreme Vending"
+                        },
+                        "companies": {
+                          "id": 5,
+                          "name": "Supreme Vending"
+                        },
+                        "sites": {
+                          "id": 5,
+                          "name": "CSG"
+                        },
+                        "status_codes": {
+                          "id": 38,
+                          "name": "AVAILABLE",
+                          "code": 99
+                        },
+                        "asset_states": {
+                          "id": 1,
+                          "name": "Testing 12"
+                        },
+                        "utility_types": {
+                          "id": 2,
+                          "name": "electricity"
+                        }
+                      }
+                    ],
+                    "entries": 1,
+                    "total_count": null,
+                    "timestamp": 1723108298846
+                  }
+    delete:
+      tags:
+        - Data
+        - Telemetry Devices
+      summary: Delete object for telemetry devices
+      operationId: deleteTelemetryDevices
+      x-tag-permissions:
+        - telemetry_devices
+      responses:
+        '401':
+          description: Authorization information is missing or invalid.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UnauthorizedResponse"
+        '400':
+          description: Bad request.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/DeleteResponse"
+              example:
+                {
+                  "success": true,
+                  "data": "Successfully deleted record(s). [1]",
+                  "timestamp": 1723108298846
+                }
+          description: Returns result of delete
+    parameters:
+      - $ref: "#/components/parameters/idParam"
+      - $ref: "#/components/parameters/limitParam"
+      - $ref: "#/components/parameters/offsetParam"
+      - $ref: "#/components/parameters/orderParam"
+      - $ref: "#/components/parameters/countParam"
+      - $ref: "#/components/parameters/others"
+      - $ref: "#/components/parameters/smallerThanParam"
+      - $ref: "#/components/parameters/greaterThanParam"
+      - $ref: "#/components/parameters/smallerThanEqualParam"
+      - $ref: "#/components/parameters/greaterThanEqualParam"
+
+
   '/kiosks':
     post:
       tags:
@@ -5578,6 +6404,16 @@ paths:
                   type: integer
                   example:
                   description: Integer Value to divide the incoming paid value by.
+                software_version:
+                  type: string
+                  maxLength: 10
+                mdb_online:
+                  type: boolean
+                bluetooth_connected:
+                  type: boolean
+                vmc_id:
+                  type: string
+                  maxLength: 64
                 pos_type_id:
                   type: integer
                 host_hardware_id:
@@ -5638,6 +6474,8 @@ paths:
                         "last_online": "2024-12-10 13:15:00.231160",
                         "last_transaction_date": null,
                         "mdb_online": false,
+                        "bluetooth_connected": false,
+                        "vmc_id": "VMC123",
                         "multiplier": 1,
                         "divider": 1,
                         "active": true,
@@ -5654,7 +6492,8 @@ paths:
                         },
                         "organisations": {
                           "id": 5,
-                          "name": "Supreme Vending"
+                          "name": "Supreme Vending",
+                          "currency_code": "USD"
                         },
                         "companies": {
                           "id": 5,
@@ -5753,6 +6592,8 @@ paths:
                         "multiplier": 1,
                         "divider": 1,
                         "mdb_online": false,
+                        "bluetooth_connected": false,
+                        "vmc_id": "VMC123",
                         "active": true,
                         "resellers": {
                           "id": [
@@ -5767,7 +6608,8 @@ paths:
                         },
                         "organisations": {
                           "id": 5,
-                          "name": "Supreme Vending"
+                          "name": "Supreme Vending",
+                          "currency_code": "USD"
                         },
                         "companies": {
                           "id": 5,
@@ -5856,6 +6698,16 @@ paths:
                   minLength: 0
                   description: Unique serial number of the kiosk.
                   example: 'WM019-097123253'
+                software_version:
+                  type: string
+                  maxLength: 10
+                mdb_online:
+                  type: boolean
+                bluetooth_connected:
+                  type: boolean
+                vmc_id:
+                  type: string
+                  maxLength: 64
                 pos_type_id:
                   type: integer
                 host_hardware_id:
@@ -5915,6 +6767,8 @@ paths:
                         "last_online": "2024-12-10 13:15:00.231160",
                         "last_transaction_date": null,
                         "mdb_online": false,
+                        "bluetooth_connected": false,
+                        "vmc_id": "VMC123",
                         "multiplier": 1,
                         "divider": 1,
                         "active": true,
@@ -5931,7 +6785,8 @@ paths:
                         },
                         "organisations": {
                           "id": 5,
-                          "name": "Supreme Vending"
+                          "name": "Supreme Vending",
+                          "currency_code": "USD"
                         },
                         "companies": {
                           "id": 5,
@@ -6011,6 +6866,309 @@ paths:
       - $ref: "#/components/parameters/greaterThanParam"
       - $ref: "#/components/parameters/smallerThanEqualParam"
       - $ref: "#/components/parameters/greaterThanEqualParam"
+
+  '/config/kiosks':
+    post:
+      tags:
+        - Data
+        - Configs
+      summary: Create object of config
+      description: |-
+        Kiosks are built on apps, and these apps have config files. 
+        These endpoints allow us to remotely store and configure them.
+
+      operationId: createConfigsByKiosk
+      x-tag-permissions:
+        - kiosks
+      requestBody:
+        required: true
+        content:
+          'application/json':
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                identifier:
+                  type: integer
+                  description: "ID of kiosk."
+                data:
+                  type: string
+                  description: "JSON object of config data."
+                type:
+                  type: string
+                  enum:
+                    - "kiosk"
+                  description: "Type of config."
+              required: [ "identifier", "type" ]
+      responses:
+        '401':
+          description: Authorization information is missing or invalid.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UnauthorizedResponse"
+        '400':
+          description: Bad request.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        '200':
+          description: Returns kiosk object created by query
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ConfigsKiosksResponse"
+                example:
+                  {
+                    "success": true,
+                    "data": [
+                      {
+                        "identifier": 36,
+                        "data": { },
+                        "type": "kiosk",
+                        "version": 1,
+                        "kiosks": {
+                          "id": 1,
+                          "name": "Kiosk MobiGo Dev",
+                          "uid": "707eb27d9c7f10d1"
+                        }
+                      }
+                    ],
+                    "entries": 1,
+                    "total_count": null,
+                    "timestamp": 1723108298846
+                  }
+
+  '/config/kiosks/{kiosk_id}':
+    get:
+      tags:
+        - Data
+        - Configs
+      operationId: getConfigsByKiosk
+      x-tag-permissions:
+        - kiosks
+      summary: Get object for config
+      responses:
+        '401':
+          description: Authorization information is missing or invalid.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UnauthorizedResponse"
+        '400':
+          description: Bad request.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        '200':
+          description: Returns an array of "kiosk" items from the database
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ConfigsKiosksResponse"
+                example:
+                  {
+                    "success": true,
+                    "data": [
+                      {
+                        "identifier": 36,
+                        "data": { },
+                        "type": "kiosk",
+                        "version": 1,
+                        "kiosks": {
+                          "id": 1,
+                          "name": "Kiosk MobiGo Dev",
+                          "uid": "707eb27d9c7f10d1"
+                        }
+                      }
+                    ],
+                    "entries": 1,
+                    "total_count": null,
+                    "timestamp": 1723108298846
+                  }
+    put:
+      tags:
+        - Data
+        - Configs
+      summary: Update object for configs
+      operationId: updateConfigsByKiosk
+      x-tag-permissions:
+        - kiosks
+      requestBody:
+        required: true
+        content:
+          'application/json':
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                identifier:
+                  type: integer
+                  description: "ID of kiosk."
+                data:
+                  type: string
+                  description: "JSON object of config data."
+                type:
+                  type: string
+                  description: "Type of config."
+      responses:
+        '401':
+          description: Authorization information is missing or invalid.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UnauthorizedResponse"
+        '400':
+          description: Bad request.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        '200':
+          description: Returns an array of "kiosk" items updated by query
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ConfigsKiosksResponse"
+                example:
+                  {
+                    "success": true,
+                    "data": [
+                      {
+                        "identifier": 36,
+                        "data": { },
+                        "type": "kiosk",
+                        "version": 1,
+                        "kiosks": {
+                          "id": 1,
+                          "name": "Kiosk MobiGo Dev",
+                          "uid": "707eb27d9c7f10d1"
+                        }
+                      }
+                    ],
+                    "entries": 1,
+                    "total_count": null,
+                    "timestamp": 1723108298846
+                  }
+    parameters:
+      - $ref: "#/components/parameters/kioskIdParam"
+
+  '/kiosks/activate':
+    post:
+      tags:
+        - Functions
+        - Kiosks
+      summary: Activate kiosk remotely
+      description: |-
+        Kiosks are devices that allow for payment integration. Using this endpoint,
+        you can test if you have setup your kiosk correctly or integrate using Mifare.
+        This endpoint will trigger the kiosk based the the payment_service_provider field provided in the body.
+
+      operationId: activateKiosks
+      x-tag-permissions:
+        - kiosks
+      requestBody:
+        required: true
+        content:
+          'application/json':
+            schema:
+              oneOf:
+                - type: array
+                  items:
+                    type: object
+                    additionalProperties: false
+                    properties:
+                      intent_reference:
+                        type: string
+                      payment_service_provider:
+                        type: string
+                        enum: [ "mifare" ]
+                        description: The type of activation method.
+                      card_no:
+                        type: string
+                        description: The unique UUID for the card found in the MiFare system. Only used if "payment_service_provider" = mifare.
+                        example: ab34ef16aa
+                        maxLength: 45
+                      amount:
+                        type: number
+                        description: The final amount to be charged to the card after dispensing.
+                      item:
+                        type: number
+                        description: Item number for the product dispensed
+                      result:
+                        type: number
+                        description: Final result code for the dispense cycle
+
+                    allOf:
+                      - required: [ "payment_service_provider", "intent_reference", "card_no" ]
+                - type: object
+                  additionalProperties: false
+                  properties:
+                    intent_reference:
+                      type: string
+                    payment_service_provider:
+                      type: string
+                      enum: [ "mifare" ]
+                      description: The type of activation method.
+                    card_no:
+                      type: string
+                      description: The unique UUID for the card found in the MiFare system. Only used if "payment_service_provider" = mifare.
+                      example: ab34ef16aa
+                      maxLength: 45
+                    amount:
+                      type: number
+                      description: The final amount to be charged to the card after dispensing.
+                    item:
+                      type: number
+                      description: Item number for the product dispensed
+                    result:
+                      type: number
+                      description: Final result code for the dispense cycle
+                  allOf:
+                    - required: [ "payment_service_provider", "intent_reference", "card_no" ]
+      responses:
+        '401':
+          description: Authorization information is missing or invalid.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UnauthorizedResponse"
+        '400':
+          description: Bad request.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        '200':
+          description: Returns device object created by query
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/KiosksActivateResponse"
+                example:
+                  {
+                    "success": true,
+                    "data": [
+                      {
+                        "device_id": 1,
+                        "reason": "Webhook call successful. [Notification Successfully published]",
+                        "success": true
+                      }
+                    ],
+                    "entries": 1,
+                    "total_count": null,
+                    "timestamp": 1723108298846
+                  }
 
   '/logs_fatal/{id}':
     get:
@@ -6325,6 +7483,9 @@ paths:
                 qr_cents:
                   type: boolean
                   description: Does this QR code require the amount to be in cents?
+                default_callback_url:
+                  type: string
+                  maxLength: 128
                 active:
                   type: boolean
               required: [ "name", "active" ]
@@ -6361,6 +7522,7 @@ paths:
                         "qr_payments": true,
                         "qr_string": "https://pos.snapscan.io/qr/{merchant_id}?ID=IMEI{uid}&Amount={amount}",
                         "qr_cents": false,
+                        "default_callback_url": "https://callback.provider.com/callback",
                         "active": true
                       }
                     ],
@@ -6410,6 +7572,7 @@ paths:
                         "qr_payments": true,
                         "qr_string": "https://pos.snapscan.io/qr/{merchant_id}?ID=IMEI{uid}&Amount={amount}",
                         "qr_cents": false,
+                        "default_callback_url": "https://callback.provider.com/callback",
                         "active": true
                       }
                     ],
@@ -6453,6 +7616,9 @@ paths:
                 qr_cents:
                   type: boolean
                   description: Does this QR code require the amount to be in cents?
+                default_callback_url:
+                  type: string
+                  maxLength: 128
                 active:
                   type: boolean
       responses:
@@ -6488,6 +7654,7 @@ paths:
                         "qr_payments": true,
                         "qr_string": "https://pos.snapscan.io/qr/{merchant_id}?ID=IMEI{uid}&Amount={amount}",
                         "qr_cents": false,
+                        "default_callback_url": "https://callback.provider.com/callback",
                         "active": true
                       }
                     ],
@@ -6663,6 +7830,18 @@ paths:
                   pattern: '^\d+\.\d+\.\d+$'
                   minLength: 1
                   description: Version of firmware used.
+                polling_factor:
+                  type: number
+                  example: 0.5
+                  description: Factor used in the theoretical calculation of polls
+                default_polling_frequency:
+                  type: number
+                  example: 30
+                  description: Default polling interval when creating a device of this type
+                connectivity_dashboard_color:
+                  type: string
+                  example: "#AABBCC"
+                  description: Color code used on the connectivity dashboard
                 active:
                   type: boolean
       responses:
@@ -6773,6 +7952,14 @@ paths:
                   type: integer
                   example: 50
                   description: Used to configure coin pulse off time for machine.
+                water_consumption:
+                  type: number
+                  example: 1.25
+                  description: Used to configure water consumption for machine.
+                electrical_consumption:
+                  type: number
+                  example: 0.75
+                  description: Used to configure electrical consumption for machine.
                 active:
                   type: boolean
               required: [ "name", "reseller_id", "emulation_id", "active" ]
@@ -6810,6 +7997,8 @@ paths:
                         "cycle_time": 30,
                         "pwm_on_time": 100,
                         "pwm_off_time": 50,
+                        "water_consumption": 1.25,
+                        "electrical_consumption": 0.75,
                         "active": true,
                         "resellers": {
                           "id": 1,
@@ -6872,6 +8061,8 @@ paths:
                         "cycle_time": 30,
                         "pwm_on_time": 100,
                         "pwm_off_time": 50,
+                        "water_consumption": 1.25,
+                        "electrical_consumption": 0.75,
                         "active": true,
                         "resellers": {
                           "id": 1,
@@ -6938,6 +8129,14 @@ paths:
                   type: integer
                   example: 50
                   description: Used to configure coin pulse off time for machine.
+                water_consumption:
+                  type: number
+                  example: 1.25
+                  description: Used to configure water consumption for machine.
+                electrical_consumption:
+                  type: number
+                  example: 0.75
+                  description: Used to configure electrical consumption for machine.
                 active:
                   type: boolean
       responses:
@@ -6974,6 +8173,8 @@ paths:
                         "cycle_time": 30,
                         "pwm_on_time": 100,
                         "pwm_off_time": 50,
+                        "water_consumption": 1.25,
+                        "electrical_consumption": 0.75,
                         "active": true,
                         "resellers": {
                           "id": 1,
@@ -8187,8 +9388,10 @@ paths:
                         "end_run": 0,
                         "end_time": null,
                         "item": null,
+                        "unit_price": 12.00,
                         "multiplier": 1,
                         "payment_date": "24-07-12 10:37:06",
+                        "payment_intent_uid": "1H245678901234567890123456",
                         "payment_id": "691100-53416",
                         "payment_reference": "ae6ec0-803a-11bb-88e6-11634890y2f7",
                         "retry": 0,
@@ -8198,8 +9401,10 @@ paths:
                         "timestamp": 1720780626202,
                         "uid": "e465b8a4ed60    ",
                         "uuid": "aee5eec0-403a-11ef-88e6-116a4589c2f7",
-                        "currency_code": "R",
+                        "currency_code": "ZAR",
                         "source": "za-server-1",
+                        "water_consumption": 1.25,
+                        "electrical_consumption": 0.75,
                         "created_at": "2024-10-28T09:26:57.145Z",
                         "status_codes": {
                           "id": 28,
@@ -8233,12 +9438,240 @@ paths:
                         },
                         "organisations": {
                           "id": 7,
+                          "name": "IQ Telemetry Test Account",
+                          "currency_code": "ZAR"
+                        }
+                      }
+                    ],
+                    "entries": 1,
+                    "total_count": null,
+                    "timestamp": 1723108298846
+                  }
+      parameters:
+        - $ref: "#/components/parameters/idParam"
+        - $ref: "#/components/parameters/limitParam"
+        - $ref: "#/components/parameters/offsetParam"
+        - $ref: "#/components/parameters/orderParam"
+        - $ref: "#/components/parameters/countParam"
+        - $ref: "#/components/parameters/others"
+
+
+  '/customer_transactions/{id}':
+    get:
+      tags:
+        - Data
+        - Transactions
+      operationId: getCustomerTransactions
+      x-tag-permissions:
+        - resellers
+        - organisations
+        - companies
+      summary: Get object for customer transactions
+      description: |-
+        This endpoint is used to retrieve and view customer transactions. This is a history of customer transactions processed by the Payway Payment Engine.
+      responses:
+        '401':
+          description: Authorization information is missing or invalid.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UnauthorizedResponse"
+        '400':
+          description: Bad request.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        '200':
+          description: Returns an array of "customer transaction" items from the database
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/CustomerTransactionsResponse"
+                example:
+                  {
+                    "success": true,
+                    "data": [
+                      {
+                        "id": 1,
+                        "customer_id": 10,
+                        "amount": 200.50,
+                        record_type: "CT",
+                        first_name: "Joe",
+                        last_name: "Soap",
+                        contact_number: "27824455339",
+                        identification: "7707175148088",
+                        email: "joe.soap@gmail.com",
+                        "payment_date": "24-07-12 10:37:06",
+                        "payment_intent_uid": "1H245678901234567890123456",
+                        "payment_id": "691100-53416",
+                        "payment_reference": "ae6ec0-803a-11bb-88e6-11634890y2f7",
+                        "time": "2024-07-12T10:37:06.203Z",
+                        "timestamp": 1720780626202,
+                        "uid": "e465b8a4ed60    ",
+                        "uuid": "aee5eec0-403a-11ef-88e6-116a4589c2f7",
+                        "currency_code": "ZAR",
+                        "source": "za-server-1",
+                        "created_at": "2024-10-28T09:26:57.145Z",
+                        "status_codes": {
+                          "id": 1,
+                          "name": "SUCCESS",
+                          "code": 2,
+                          "success": true,
+                          "refund": false
+                        },
+                        "providers": {
+                          "id": 2,
+                          "name": "SnapScan",
+                          "logo_url": "snapscan.png",
+                          "color": "#309dbe"
+                        },
+                        "companies": {
+                          "id": 7,
+                          "name": "IQ Telemetry Test Account"
+                        },
+                        "organisations": {
+                          "id": 7,
                           "name": "IQ Telemetry Test Account"
                         }
                       }
                     ],
                     "entries": 1,
                     "total_count": null,
+                    "timestamp": 1723108298846
+                  }
+      parameters:
+        - $ref: "#/components/parameters/idParam"
+        - $ref: "#/components/parameters/limitParam"
+        - $ref: "#/components/parameters/offsetParam"
+        - $ref: "#/components/parameters/orderParam"
+        - $ref: "#/components/parameters/countParam"
+        - $ref: "#/components/parameters/others"
+
+  '/telemetry/types/{id}':
+    get:
+      tags:
+        - Data
+        - Telemetry Utility Types
+      operationId: getTelemetryUtilityTypes
+      summary: Get object for telemetry utility types
+      responses:
+        '401':
+          description: Authorization information is missing or invalid.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UnauthorizedResponse"
+        '400':
+          description: Bad request.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        '200':
+          description: Returns an array of "telemetry utilities types" items from the database
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/TelemetryUtilitiesTypesResponse"
+                example:
+                  {
+                    "success": true,
+                    "data": [
+                      {
+                        "id": 1,
+                        "name": "water",
+                        "unit_of_measure": "Litres"
+                      }
+                    ],
+                    "entries": 1,
+                    "total_count": null,
+                    "timestamp": 1723628631562
+                  }
+      parameters:
+        - $ref: "#/components/parameters/idParam"
+        - $ref: "#/components/parameters/limitParam"
+        - $ref: "#/components/parameters/offsetParam"
+        - $ref: "#/components/parameters/orderParam"
+        - $ref: "#/components/parameters/countParam"
+        - $ref: "#/components/parameters/others"
+
+  '/telemetry/utilities/{id}':
+    get:
+      tags:
+        - Data
+        - Telemetry Utilities
+      operationId: getUtilitiesTelemetry
+      x-tag-permissions:
+        - resellers
+        - organisations
+        - companies
+        - sites
+        - telemetry_devices
+      summary: Get object for utilities telemetry eg. water, electricity
+      description: |-
+        This endpoint is used to retrieve and view utilities telemetry.
+      responses:
+        '401':
+          description: Authorization information is missing or invalid.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UnauthorizedResponse"
+        '400':
+          description: Bad request.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        '200':
+          description: Returns an array of "utilities telemetry" items from the database
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/UtilitiesTelemetryResponse"
+                example:
+                  {
+                    "success": true,
+                    "data": [
+                      {
+                        "id": 1,
+                        "uid": "abbbcc",
+                        "status": 0,
+                        "value": 128,
+                        "timestamp": "2026-01-23T13:11:36.000Z",
+                        "created_at": "2026-01-23T13:11:40.000Z",
+                        "telemetry_devices": {
+                          "id": 1,
+                          "name": "Test Device",
+                          "uid": "abbbcc"
+                        },
+                        "sites": {
+                          "id": 5,
+                          "name": "CSG"
+                        },
+                        "companies": {
+                          "id": 5,
+                          "name": "Supreme Vending"
+                        },
+                        "organisations": {
+                          "id": 5,
+                          "name": "Supreme Vending"
+                        },
+                        "utility_type": {
+                          "id": 2,
+                          "name": "electricity"
+                        }
+                      }
+                    ],
+                    "entries": 1,
+                    "total_count": 1,
                     "timestamp": 1723108298846
                   }
       parameters:
@@ -10289,6 +11722,10 @@ paths:
                   type: string
                   maxLength: 350
                   example: "Default Template"
+                application_name:
+                  type: string
+                  maxLength: 50
+                  example: "namewithnospacesalllowercase"
                 reseller_id:
                   type: integer
                   example: 15
@@ -10300,7 +11737,7 @@ paths:
                   description: "List of access levels that should be assigned to this template."
                 active:
                   type: boolean
-              required: [ "name", "reseller_id" ]
+              required: [ "name", "reseller_id", "application_name" ]
       responses:
         '401':
           description: Authorization information is missing or invalid.
@@ -10329,6 +11766,7 @@ paths:
                       {
                         "id": 1,
                         "name": "Test Template",
+                        "application_name": "testtemplate",
                         "active": true,
                         "resellers": {
                           "id": 1,
@@ -10391,6 +11829,7 @@ paths:
                       {
                         "id": 1,
                         "name": "Test Template",
+                        "application_name": "testtemplate",
                         "active": true,
                         "resellers": {
                           "id": 1,
@@ -10435,6 +11874,10 @@ paths:
                   type: string
                   maxLength: 350
                   example: "Default Template"
+                application_name:
+                  type: string
+                  maxLength: 50
+                  example: "namewithnospacesalllowercase"
                 reseller_id:
                   type: integer
                   example: 15
@@ -10474,6 +11917,7 @@ paths:
                       {
                         "id": 1,
                         "name": "Test Template",
+                        "application_name": "testtemplate",
                         "active": true,
                         "resellers": {
                           "id": 1,
@@ -10641,17 +12085,25 @@ paths:
                   maxLength: 250
                 reseller_id:
                   type: integer
-                quota_limit:
+                quota_limit_lower:
+                  type: integer
+                  minimum: 0
+                  description: "Min quota limit"
+                quota_limit_upper:
                   type: integer
                   minimum: 1
-                  description: "Number of allowed successful API calls to this endpoint."
+                  description: "Max quota limit"
                 operation_id:
                   type: string
                   maxLength: 100
                   description: "The operation id of the endpoint that the quota will be applied to."
+                decrement_operation_id:
+                  type: string
+                  maxLength: 100
+                  description: "The operation id of the endpoint that triggers a quota usage decrement."
                 active:
                   type: boolean
-              required: [ "name", "reseller_id", "quota_limit", "operation_id" ]
+              required: [ "name", "reseller_id", "quota_limit_lower", "quota_limit_upper", "operation_id" ]
       responses:
         '401':
           description: Authorization information is missing or invalid.
@@ -10681,7 +12133,9 @@ paths:
                         "id": 1,
                         "name": "Customer Limit 10",
                         "operation_id": "getCustomers",
-                        "quota_limit": 10,
+                        "decrement_operation_id": "deleteCustomers",
+                        "quota_limit_lower": 1,
+                        "quota_limit_upper": 100,
                         "updated_at": "2025-08-09T10:37:13.618Z",
                         "created_at": "2025-08-09T10:37:13.618Z",
                         "active": true,
@@ -10735,7 +12189,9 @@ paths:
                         "id": 1,
                         "name": "Customer Limit 10",
                         "operation_id": "getCustomers",
-                        "quota_limit": 10,
+                        "decrement_operation_id": "deleteCustomers",
+                        "quota_limit_lower": 1,
+                        "quota_limit_upper": 100,
                         "updated_at": "2025-08-09T10:37:13.618Z",
                         "created_at": "2025-08-09T10:37:13.618Z",
                         "active": true,
@@ -10771,14 +12227,22 @@ paths:
                   maxLength: 250
                 reseller_id:
                   type: integer
-                quota_limit:
+                quota_limit_lower:
+                  type: integer
+                  minimum: 0
+                  description: "Min quota limit"
+                quota_limit_upper:
                   type: integer
                   minimum: 1
-                  description: "Number of allowed successful API calls to this endpoint."
+                  description: "Max quota limit"
                 operation_id:
                   type: string
                   maxLength: 100
                   description: "The operation id of the endpoint that the quota will be applied to."
+                decrement_operation_id:
+                  type: string
+                  maxLength: 100
+                  description: "The operation id of the endpoint that the quota (usage) will be decremented to."
                 active:
                   type: boolean
       responses:
@@ -10810,7 +12274,9 @@ paths:
                         "id": 1,
                         "name": "Customer Limit 10",
                         "operation_id": "getCustomers",
-                        "quota_limit": 10,
+                        "decrement_operation_id": "deleteCustomers",
+                        "quota_limit_lower": 1,
+                        "quota_limit_upper": 100,
                         "updated_at": "2025-08-09T10:37:13.618Z",
                         "created_at": "2025-08-09T10:37:13.618Z",
                         "active": true,
@@ -10832,6 +12298,299 @@ paths:
       operationId: deleteQuotas
       x-tag-permissions:
         - quotas
+      responses:
+        '401':
+          description: Authorization information is missing or invalid.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UnauthorizedResponse"
+        '400':
+          description: Bad request.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/DeleteResponse"
+              example:
+                {
+                  "success": true,
+                  "data": "Successfully deleted record(s). [1]",
+                  "timestamp": 1723108298846
+                }
+          description: Returns result of delete
+    parameters:
+      - $ref: "#/components/parameters/idParam"
+      - $ref: "#/components/parameters/limitParam"
+      - $ref: "#/components/parameters/offsetParam"
+      - $ref: "#/components/parameters/orderParam"
+      - $ref: "#/components/parameters/countParam"
+      - $ref: "#/components/parameters/others"
+      - $ref: "#/components/parameters/smallerThanParam"
+      - $ref: "#/components/parameters/greaterThanParam"
+      - $ref: "#/components/parameters/smallerThanEqualParam"
+      - $ref: "#/components/parameters/greaterThanEqualParam"
+
+
+  '/companies_quotas':
+    post:
+      tags:
+        - Data
+        - Quotas
+      summary: Create object for companies quota
+      description: |-
+        Companies Quotas are linked to a quota. This means, that any API call that involves the defined company in the
+        companies_quotas table will be logged, and the quota will be checked. Different references for invoicing and tracking
+        is also apart of this endpoint.
+
+      operationId: createCompaniesQuotas
+      x-tag-permissions:
+        - quotas
+        - companies_quotas
+        - companies
+      requestBody:
+        required: true
+        content:
+          'application/json':
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                invoice_reference:
+                  type: string
+                  maxLength: 300
+                unlimited:
+                  type: boolean
+                  description: "Should we allow unlimited quota for this company?"
+                companies_id:
+                  type: integer
+                quotas_id:
+                  type: integer
+                quota_limit:
+                  type: integer
+                expire_date:
+                  type: string
+                  nullable: true
+                active:
+                  type: boolean
+              required: [ "companies_id", "quotas_id", "quota_limit" ]
+      responses:
+        '401':
+          description: Authorization information is missing or invalid.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UnauthorizedResponse"
+        '400':
+          description: Bad request.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        '200':
+          description: Returns quota object created by query
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/CompaniesQuotasResponse"
+                example:
+                  {
+                    "success": true,
+                    "data": [
+                      {
+                        "id": 1,
+                        "invoice_reference": "887ab13ap",
+                        "invoice_date": "2025-11-26T10:38:28.115Z",
+                        "unlimited": false,
+                        "quota_limit": 10,
+                        "total_used": 36,
+                        "percentage_used": 72,
+                        "created_at": "2025-11-26T10:38:29.056Z",
+                        "expire_date": null,
+                        "active": true,
+                        "companies": {
+                          "id": 1,
+                          "name": "Some Company"
+                        },
+                        "quotas": {
+                          "id": 1,
+                          "name": "Quota Example",
+                          "quota_limit_lower": 1,
+                          "quota_limit_upper": 100,
+                        }
+                      }
+                    ],
+                    "entries": 1,
+                    "total_count": null,
+                    "timestamp": 1723108298846
+                  }
+
+  '/companies_quotas/{id}':
+    get:
+      tags:
+        - Data
+        - Quotas
+      operationId: getCompaniesQuotas
+      x-tag-permissions:
+        - quotas
+        - companies_quotas
+        - companies
+      summary: Get object for companies quotas
+      responses:
+        '401':
+          description: Authorization information is missing or invalid.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UnauthorizedResponse"
+        '400':
+          description: Bad request.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        '200':
+          description: Returns an array of "quota" items from the database
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/CompaniesQuotasResponse"
+                example:
+                  {
+                    "success": true,
+                    "data": [
+                      {
+                        "id": 1,
+                        "invoice_reference": "887ab13ap",
+                        "invoice_date": "2025-11-26T10:38:28.115Z",
+                        "unlimited": false,
+                        "quota_limit": 10,
+                        "total_used": 36,
+                        "percentage_used": 72,
+                        "created_at": "2025-11-26T10:38:29.056Z",
+                        "expire_date": null,
+                        "active": true,
+                        "companies": {
+                          "id": 1,
+                          "name": "Some Company"
+                        },
+                        "quotas": {
+                          "id": 1,
+                          "name": "Quota Example",
+                          "quota_limit_lower": 1,
+                          "quota_limit_upper": 100,
+                        }
+                      }
+                    ],
+                    "entries": 1,
+                    "total_count": null,
+                    "timestamp": 1723108298846
+                  }
+    put:
+      tags:
+        - Data
+        - Quotas
+      summary: Update object for companies quotas
+      operationId: updateCompaniesQuotas
+      x-tag-permissions:
+        - quotas
+        - companies_quotas
+        - companies
+      requestBody:
+        required: true
+        content:
+          'application/json':
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                invoice_reference:
+                  type: string
+                  maxLength: 300
+                unlimited:
+                  type: boolean
+                  description: "Should we allow unlimited quota for this company?"
+                companies_id:
+                  type: integer
+                quotas_id:
+                  type: integer
+                quota_limit:
+                  type: integer
+                expire_date:
+                  type: string
+                  nullable: true
+                active:
+                  type: boolean
+      responses:
+        '401':
+          description: Authorization information is missing or invalid.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UnauthorizedResponse"
+        '400':
+          description: Bad request.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        '200':
+          description: Returns an array of "quota" items updated by query
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/CompaniesQuotasResponse"
+                example:
+                  {
+                    "success": true,
+                    "data": [
+                      {
+                        "id": 1,
+                        "invoice_reference": "887ab13ap",
+                        "invoice_date": "2025-11-26T10:38:28.115Z",
+                        "unlimited": false,
+                        "quota_limit": 10,
+                        "total_used": 36,
+                        "percentage_used": 72,
+                        "created_at": "2025-11-26T10:38:29.056Z",
+                        "expire_date": null,
+                        "active": true,
+                        "companies": {
+                          "id": 1,
+                          "name": "Some Company"
+                        },
+                        "quotas": {
+                          "id": 1,
+                          "name": "Quota Example",
+                          "quota_limit_lower": 1,
+                          "quota_limit_upper": 100,
+                        }
+                      }
+                    ],
+                    "entries": 1,
+                    "total_count": null,
+                    "timestamp": 1723108298846
+                  }
+    delete:
+      tags:
+        - Data
+        - Quotas
+      summary: Delete object for companies quotas
+      operationId: deleteCompaniesQuotas
+      x-tag-permissions:
+        - companies_quotas
       responses:
         '401':
           description: Authorization information is missing or invalid.
@@ -10911,13 +12670,17 @@ paths:
                     "success": true,
                     "data": [
                       {
+                        "companies_quotas_id": 1,
                         "quotas_id": 1,
                         "quota_name": "Test Quota",
                         "total_used": 15,
                         "max_allowed_limit": 15,
                         "unlimited": false,
                         "invoice_reference": "#00389",
-                        "invoice_id": 1,
+                        "companies": {
+                          "id": 1,
+                          "name": "Test Company"
+                        },
                         "users": [
                           {
                             "id": 1,
@@ -10939,14 +12702,966 @@ paths:
     parameters:
       - $ref: "#/components/parameters/idAllOnlyParam"
       - $ref: "#/components/parameters/companiesIdParam"
+      - $ref: "#/components/parameters/companiesQuotasIdParam"
+      - $ref: "#/components/parameters/quotasIdParam"
+
+  '/reports/utilities/total_by_site':
+    get:
+      tags:
+        - Data
+        - Utility Reports
+        - Utilities Total By Site
+      operationId: getUtilitiesTotalsCurrentBySite
+      x-tag-permissions:
+        - resellers
+        - companies
+        - organisations
+        - sites
+      summary: Get total utility telemetry by site
+      description: |-
+        This endpoint is used for a report dashboard.
+
+      responses:
+        '401':
+          description: Authorization information is missing or invalid.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UnauthorizedResponse"
+        '400':
+          description: Bad request.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        '200':
+          description: Returns a dashboard data object
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TotalUtilitiesBySiteResponse"
+              example:
+                {
+                  "success": true,
+                  "data": {
+                    "totals": [
+                      {
+                        "total_amount": "92.25",
+                        "site_name": "Tower Site",
+                        "site_id": 1,
+                        "utility_name": "electricity",
+                        "unit_of_measure": "kWh"
+                      },
+                      {
+                        "total_amount": "0",
+                        "site_name": "Boomerang",
+                        "site_id": 2,
+                        "utility_name": "electricity",
+                        "unit_of_measure": "kWh"
+                      }
+                    ],
+                    "utility_type": "electricity",
+                    "unit_of_measure": "kWh",
+                    "metering": "Theoretical"
+                  },
+                  "total_count": null,
+                  "timestamp": 1723108298846
+                }
+      parameters:
+        - $ref: "#/components/parameters/reports_start_time"
+        - $ref: "#/components/parameters/reports_end_time"
+        - $ref: "#/components/parameters/reports_resellers"
+        - $ref: "#/components/parameters/reports_organisations"
+        - $ref: "#/components/parameters/reports_companies"
+        - $ref: "#/components/parameters/reports_devices"
+        - $ref: "#/components/parameters/reports_sites"
+        - $ref: "#/components/parameters/reports_utilities"
+
+  '/reports/utilities/total_devices_by_current_status':
+    get:
+      tags:
+        - Data
+        - Utility Reports
+        - Utilities Total Devices By Current Status
+      operationId: getTotalTelemetryDevicesByCurrentStatus
+      x-tag-permissions:
+        - resellers
+        - companies
+        - organisations
+        - sites
+        - telemetry_devices
+      summary: Get total utility telemetry devices by current status report
+      description: |-
+        This endpoint is used for report dashboards. It will give detail into the operations of all your utility telemetry devices in the Payway System.
+
+      responses:
+        '401':
+          description: Authorization information is missing or invalid.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UnauthorizedResponse"
+        '400':
+          description: Bad request.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        '200':
+          description: Returns a dashboard data object
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  - $ref: "#/components/schemas/TotalDevicesByCurrentStatusResponseOne"
+                  - $ref: "#/components/schemas/TotalDevicesByCurrentStatusResponseTwo"
+                example:
+                  {
+                    "success": true,
+                    "data": [
+                      [
+                        {
+                          "online": false,
+                          "total": "3,740",
+                          "perc_total": 99.95,
+                          "grand_total": "3,742"
+                        },
+                        {
+                          "online": true,
+                          "total": "2",
+                          "perc_total": 0.05,
+                          "grand_total": "3,742"
+                        }
+                      ]
+                    ],
+                    "entries": 1,
+                    "total_count": null,
+                    "timestamp": 1723108298846
+                  }
+      parameters:
+        - $ref: "#/components/parameters/reports_resellers"
+        - $ref: "#/components/parameters/reports_organisations"
+        - $ref: "#/components/parameters/reports_companies"
+        - $ref: "#/components/parameters/reports_sites"
+
+  '/reports/utilities/totals_current_previous':
+    get:
+      tags:
+        - Data
+        - Utility Reports
+        - Utilities Totals Current Previous
+      operationId: getUtilitiesTotalsCurrentPrevious
+      x-tag-permissions:
+        - resellers
+        - companies
+        - organisations
+        - sites
+        - telemetry_devices
+      summary: Get utilities telemetry totals current previous report
+      description: |-
+        This endpoint returns the total value of utilities telemetry for a specified utility type (eg. Water) for the current specified period and previous specified period.
+        This can be used to compare utilities usage in the form of dashboards or reports.
+
+      responses:
+        '401':
+          description: Authorization information is missing or invalid.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UnauthorizedResponse"
+        '400':
+          description: Bad request.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        '200':
+          description: Returns a dashboard data object
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/UtilitiesTotalCurrentPreviousResponse"
+                example:
+                  {
+                    "success": true,
+                    "data": {
+                      "current_period_actual": {
+                        "day_of_week": [
+                          "Sat",
+                          "Sun",
+                          "Mon",
+                          "Tue",
+                          "Wed",
+                          "Thu",
+                          "Fri",
+                          "Sat",
+                          "Sun",
+                          "Mon",
+                          "Tue",
+                          "Wed",
+                          "Thu",
+                          "Fri",
+                          "Sat",
+                          "Sun",
+                          "Mon",
+                          "Tue",
+                          "Wed",
+                          "Thu",
+                          "Fri",
+                          "Sat",
+                          "Sun",
+                          "Mon",
+                          "Tue",
+                          "Wed",
+                          "Thu",
+                          "Fri",
+                          "Sat",
+                          "Sun",
+                          "Mon",
+                          "Tue",
+                          "Wed",
+                          "Thu",
+                          "Fri",
+                          "Sat",
+                          "Sun",
+                          "Mon",
+                          "Tue",
+                          "Wed",
+                          "Thu",
+                          "Fri",
+                          "Sat",
+                          "Sun",
+                          "Mon",
+                          "Tue",
+                          "Wed",
+                          "Thu",
+                          "Fri",
+                          "Sat",
+                          "Sun",
+                          "Mon",
+                          "Tue",
+                          "Wed",
+                          "Thu",
+                          "Fri",
+                          "Sat",
+                          "Sun",
+                          "Mon"
+                        ],
+                        "date": [
+                          "2026-01-31 22:00:00+00:00",
+                          "2026-02-01 22:00:00+00:00",
+                          "2026-02-02 22:00:00+00:00",
+                          "2026-02-03 22:00:00+00:00",
+                          "2026-02-04 22:00:00+00:00",
+                          "2026-02-05 22:00:00+00:00",
+                          "2026-02-06 22:00:00+00:00",
+                          "2026-02-07 22:00:00+00:00",
+                          "2026-02-08 22:00:00+00:00",
+                          "2026-02-09 22:00:00+00:00",
+                          "2026-02-10 22:00:00+00:00",
+                          "2026-02-11 22:00:00+00:00",
+                          "2026-02-12 22:00:00+00:00",
+                          "2026-02-13 22:00:00+00:00",
+                          "2026-02-14 22:00:00+00:00",
+                          "2026-02-15 22:00:00+00:00",
+                          "2026-02-16 22:00:00+00:00",
+                          "2026-02-17 22:00:00+00:00",
+                          "2026-02-18 22:00:00+00:00",
+                          "2026-02-19 22:00:00+00:00",
+                          "2026-02-20 22:00:00+00:00",
+                          "2026-02-21 22:00:00+00:00",
+                          "2026-02-22 22:00:00+00:00",
+                          "2026-02-23 22:00:00+00:00",
+                          "2026-02-24 22:00:00+00:00",
+                          "2026-02-25 22:00:00+00:00",
+                          "2026-02-26 22:00:00+00:00",
+                          "2026-02-27 22:00:00+00:00",
+                          "2026-02-28 22:00:00+00:00",
+                          "2026-03-01 22:00:00+00:00",
+                          "2026-03-02 22:00:00+00:00",
+                          "2026-03-03 22:00:00+00:00",
+                          "2026-03-04 22:00:00+00:00",
+                          "2026-03-05 22:00:00+00:00",
+                          "2026-03-06 22:00:00+00:00",
+                          "2026-03-07 22:00:00+00:00",
+                          "2026-03-08 22:00:00+00:00",
+                          "2026-03-09 22:00:00+00:00",
+                          "2026-03-10 22:00:00+00:00",
+                          "2026-03-11 22:00:00+00:00",
+                          "2026-03-12 22:00:00+00:00",
+                          "2026-03-13 22:00:00+00:00",
+                          "2026-03-14 22:00:00+00:00",
+                          "2026-03-15 22:00:00+00:00",
+                          "2026-03-16 22:00:00+00:00",
+                          "2026-03-17 22:00:00+00:00",
+                          "2026-03-18 22:00:00+00:00",
+                          "2026-03-19 22:00:00+00:00",
+                          "2026-03-20 22:00:00+00:00",
+                          "2026-03-21 22:00:00+00:00",
+                          "2026-03-22 22:00:00+00:00",
+                          "2026-03-23 22:00:00+00:00",
+                          "2026-03-24 22:00:00+00:00",
+                          "2026-03-25 22:00:00+00:00",
+                          "2026-03-26 22:00:00+00:00",
+                          "2026-03-27 22:00:00+00:00",
+                          "2026-03-28 22:00:00+00:00",
+                          "2026-03-29 22:00:00+00:00",
+                          "2026-03-30 22:00:00+00:00"
+                        ],
+                        "total_amount": [
+                          376,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          17,
+                          54.93,
+                          0.56,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0
+                        ]
+                      },
+                      "current_period_theoretical": {
+                        "day_of_week": [
+                          "Sat",
+                          "Sun",
+                          "Mon",
+                          "Tue",
+                          "Wed",
+                          "Thu",
+                          "Fri",
+                          "Sat",
+                          "Sun",
+                          "Mon",
+                          "Tue",
+                          "Wed",
+                          "Thu",
+                          "Fri",
+                          "Sat",
+                          "Sun",
+                          "Mon",
+                          "Tue",
+                          "Wed",
+                          "Thu",
+                          "Fri",
+                          "Sat",
+                          "Sun",
+                          "Mon",
+                          "Tue",
+                          "Wed",
+                          "Thu",
+                          "Fri",
+                          "Sat",
+                          "Sun",
+                          "Mon",
+                          "Tue",
+                          "Wed",
+                          "Thu",
+                          "Fri",
+                          "Sat",
+                          "Sun",
+                          "Mon",
+                          "Tue",
+                          "Wed",
+                          "Thu",
+                          "Fri",
+                          "Sat",
+                          "Sun",
+                          "Mon",
+                          "Tue",
+                          "Wed",
+                          "Thu",
+                          "Fri",
+                          "Sat",
+                          "Sun",
+                          "Mon",
+                          "Tue",
+                          "Wed",
+                          "Thu",
+                          "Fri",
+                          "Sat",
+                          "Sun",
+                          "Mon"
+                        ],
+                        "date": [
+                          "2026-01-31 22:00:00+00:00",
+                          "2026-02-01 22:00:00+00:00",
+                          "2026-02-02 22:00:00+00:00",
+                          "2026-02-03 22:00:00+00:00",
+                          "2026-02-04 22:00:00+00:00",
+                          "2026-02-05 22:00:00+00:00",
+                          "2026-02-06 22:00:00+00:00",
+                          "2026-02-07 22:00:00+00:00",
+                          "2026-02-08 22:00:00+00:00",
+                          "2026-02-09 22:00:00+00:00",
+                          "2026-02-10 22:00:00+00:00",
+                          "2026-02-11 22:00:00+00:00",
+                          "2026-02-12 22:00:00+00:00",
+                          "2026-02-13 22:00:00+00:00",
+                          "2026-02-14 22:00:00+00:00",
+                          "2026-02-15 22:00:00+00:00",
+                          "2026-02-16 22:00:00+00:00",
+                          "2026-02-17 22:00:00+00:00",
+                          "2026-02-18 22:00:00+00:00",
+                          "2026-02-19 22:00:00+00:00",
+                          "2026-02-20 22:00:00+00:00",
+                          "2026-02-21 22:00:00+00:00",
+                          "2026-02-22 22:00:00+00:00",
+                          "2026-02-23 22:00:00+00:00",
+                          "2026-02-24 22:00:00+00:00",
+                          "2026-02-25 22:00:00+00:00",
+                          "2026-02-26 22:00:00+00:00",
+                          "2026-02-27 22:00:00+00:00",
+                          "2026-02-28 22:00:00+00:00",
+                          "2026-03-01 22:00:00+00:00",
+                          "2026-03-02 22:00:00+00:00",
+                          "2026-03-03 22:00:00+00:00",
+                          "2026-03-04 22:00:00+00:00",
+                          "2026-03-05 22:00:00+00:00",
+                          "2026-03-06 22:00:00+00:00",
+                          "2026-03-07 22:00:00+00:00",
+                          "2026-03-08 22:00:00+00:00",
+                          "2026-03-09 22:00:00+00:00",
+                          "2026-03-10 22:00:00+00:00",
+                          "2026-03-11 22:00:00+00:00",
+                          "2026-03-12 22:00:00+00:00",
+                          "2026-03-13 22:00:00+00:00",
+                          "2026-03-14 22:00:00+00:00",
+                          "2026-03-15 22:00:00+00:00",
+                          "2026-03-16 22:00:00+00:00",
+                          "2026-03-17 22:00:00+00:00",
+                          "2026-03-18 22:00:00+00:00",
+                          "2026-03-19 22:00:00+00:00",
+                          "2026-03-20 22:00:00+00:00",
+                          "2026-03-21 22:00:00+00:00",
+                          "2026-03-22 22:00:00+00:00",
+                          "2026-03-23 22:00:00+00:00",
+                          "2026-03-24 22:00:00+00:00",
+                          "2026-03-25 22:00:00+00:00",
+                          "2026-03-26 22:00:00+00:00",
+                          "2026-03-27 22:00:00+00:00",
+                          "2026-03-28 22:00:00+00:00",
+                          "2026-03-29 22:00:00+00:00",
+                          "2026-03-30 22:00:00+00:00"
+                        ],
+                        "total_amount": [
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          3.75,
+                          0,
+                          0,
+                          0.75,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          1.5,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          3,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          1.5,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0.75,
+                          1.5,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0
+                        ]
+                      },
+                      "previous_period_actual": {
+                        "day_of_week": [
+                          "Fri",
+                          "Sat",
+                          "Sun",
+                          "Mon",
+                          "Tue",
+                          "Wed",
+                          "Thu",
+                          "Fri",
+                          "Sat",
+                          "Sun",
+                          "Mon",
+                          "Tue",
+                          "Wed",
+                          "Thu",
+                          "Fri",
+                          "Sat",
+                          "Sun",
+                          "Mon",
+                          "Tue",
+                          "Wed",
+                          "Thu",
+                          "Fri",
+                          "Sat",
+                          "Sun",
+                          "Mon",
+                          "Tue",
+                          "Wed",
+                          "Thu",
+                          "Fri",
+                          "Sat",
+                          "Sun",
+                          "Mon",
+                          "Tue",
+                          "Wed",
+                          "Thu",
+                          "Fri",
+                          "Sat",
+                          "Sun",
+                          "Mon",
+                          "Tue",
+                          "Wed",
+                          "Thu",
+                          "Fri",
+                          "Sat",
+                          "Sun",
+                          "Mon",
+                          "Tue",
+                          "Wed",
+                          "Thu",
+                          "Fri",
+                          "Sat",
+                          "Sun",
+                          "Mon",
+                          "Tue",
+                          "Wed",
+                          "Thu",
+                          "Fri",
+                          "Sat",
+                          "Sun"
+                        ],
+                        "date": [
+                          "2025-01-31 22:00:00+00:00",
+                          "2025-02-01 22:00:00+00:00",
+                          "2025-02-02 22:00:00+00:00",
+                          "2025-02-03 22:00:00+00:00",
+                          "2025-02-04 22:00:00+00:00",
+                          "2025-02-05 22:00:00+00:00",
+                          "2025-02-06 22:00:00+00:00",
+                          "2025-02-07 22:00:00+00:00",
+                          "2025-02-08 22:00:00+00:00",
+                          "2025-02-09 22:00:00+00:00",
+                          "2025-02-10 22:00:00+00:00",
+                          "2025-02-11 22:00:00+00:00",
+                          "2025-02-12 22:00:00+00:00",
+                          "2025-02-13 22:00:00+00:00",
+                          "2025-02-14 22:00:00+00:00",
+                          "2025-02-15 22:00:00+00:00",
+                          "2025-02-16 22:00:00+00:00",
+                          "2025-02-17 22:00:00+00:00",
+                          "2025-02-18 22:00:00+00:00",
+                          "2025-02-19 22:00:00+00:00",
+                          "2025-02-20 22:00:00+00:00",
+                          "2025-02-21 22:00:00+00:00",
+                          "2025-02-22 22:00:00+00:00",
+                          "2025-02-23 22:00:00+00:00",
+                          "2025-02-24 22:00:00+00:00",
+                          "2025-02-25 22:00:00+00:00",
+                          "2025-02-26 22:00:00+00:00",
+                          "2025-02-27 22:00:00+00:00",
+                          "2025-02-28 22:00:00+00:00",
+                          "2025-03-01 22:00:00+00:00",
+                          "2025-03-02 22:00:00+00:00",
+                          "2025-03-03 22:00:00+00:00",
+                          "2025-03-04 22:00:00+00:00",
+                          "2025-03-05 22:00:00+00:00",
+                          "2025-03-06 22:00:00+00:00",
+                          "2025-03-07 22:00:00+00:00",
+                          "2025-03-08 22:00:00+00:00",
+                          "2025-03-09 22:00:00+00:00",
+                          "2025-03-10 22:00:00+00:00",
+                          "2025-03-11 22:00:00+00:00",
+                          "2025-03-12 22:00:00+00:00",
+                          "2025-03-13 22:00:00+00:00",
+                          "2025-03-14 22:00:00+00:00",
+                          "2025-03-15 22:00:00+00:00",
+                          "2025-03-16 22:00:00+00:00",
+                          "2025-03-17 22:00:00+00:00",
+                          "2025-03-18 22:00:00+00:00",
+                          "2025-03-19 22:00:00+00:00",
+                          "2025-03-20 22:00:00+00:00",
+                          "2025-03-21 22:00:00+00:00",
+                          "2025-03-22 22:00:00+00:00",
+                          "2025-03-23 22:00:00+00:00",
+                          "2025-03-24 22:00:00+00:00",
+                          "2025-03-25 22:00:00+00:00",
+                          "2025-03-26 22:00:00+00:00",
+                          "2025-03-27 22:00:00+00:00",
+                          "2025-03-28 22:00:00+00:00",
+                          "2025-03-29 22:00:00+00:00",
+                          "2025-03-30 22:00:00+00:00"
+                        ],
+                        "total_amount": [
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0
+                        ]
+                      },
+                      "previous_period_theoretical": {
+                        "day_of_week": [
+                          "Fri",
+                          "Sat",
+                          "Sun",
+                          "Mon",
+                          "Tue",
+                          "Wed",
+                          "Thu",
+                          "Fri",
+                          "Sat",
+                          "Sun",
+                          "Mon",
+                          "Tue",
+                          "Wed",
+                          "Thu",
+                          "Fri",
+                          "Sat",
+                          "Sun",
+                          "Mon",
+                          "Tue",
+                          "Wed",
+                          "Thu",
+                          "Fri",
+                          "Sat",
+                          "Sun",
+                          "Mon",
+                          "Tue",
+                          "Wed",
+                          "Thu",
+                          "Fri",
+                          "Sat",
+                          "Sun",
+                          "Mon",
+                          "Tue",
+                          "Wed",
+                          "Thu",
+                          "Fri",
+                          "Sat",
+                          "Sun",
+                          "Mon",
+                          "Tue",
+                          "Wed",
+                          "Thu",
+                          "Fri",
+                          "Sat",
+                          "Sun",
+                          "Mon",
+                          "Tue",
+                          "Wed",
+                          "Thu",
+                          "Fri",
+                          "Sat",
+                          "Sun",
+                          "Mon",
+                          "Tue",
+                          "Wed",
+                          "Thu",
+                          "Fri",
+                          "Sat",
+                          "Sun"
+                        ],
+                        "date": [
+                          "2025-01-31 22:00:00+00:00",
+                          "2025-02-01 22:00:00+00:00",
+                          "2025-02-02 22:00:00+00:00",
+                          "2025-02-03 22:00:00+00:00",
+                          "2025-02-04 22:00:00+00:00",
+                          "2025-02-05 22:00:00+00:00",
+                          "2025-02-06 22:00:00+00:00",
+                          "2025-02-07 22:00:00+00:00",
+                          "2025-02-08 22:00:00+00:00",
+                          "2025-02-09 22:00:00+00:00",
+                          "2025-02-10 22:00:00+00:00",
+                          "2025-02-11 22:00:00+00:00",
+                          "2025-02-12 22:00:00+00:00",
+                          "2025-02-13 22:00:00+00:00",
+                          "2025-02-14 22:00:00+00:00",
+                          "2025-02-15 22:00:00+00:00",
+                          "2025-02-16 22:00:00+00:00",
+                          "2025-02-17 22:00:00+00:00",
+                          "2025-02-18 22:00:00+00:00",
+                          "2025-02-19 22:00:00+00:00",
+                          "2025-02-20 22:00:00+00:00",
+                          "2025-02-21 22:00:00+00:00",
+                          "2025-02-22 22:00:00+00:00",
+                          "2025-02-23 22:00:00+00:00",
+                          "2025-02-24 22:00:00+00:00",
+                          "2025-02-25 22:00:00+00:00",
+                          "2025-02-26 22:00:00+00:00",
+                          "2025-02-27 22:00:00+00:00",
+                          "2025-02-28 22:00:00+00:00",
+                          "2025-03-01 22:00:00+00:00",
+                          "2025-03-02 22:00:00+00:00",
+                          "2025-03-03 22:00:00+00:00",
+                          "2025-03-04 22:00:00+00:00",
+                          "2025-03-05 22:00:00+00:00",
+                          "2025-03-06 22:00:00+00:00",
+                          "2025-03-07 22:00:00+00:00",
+                          "2025-03-08 22:00:00+00:00",
+                          "2025-03-09 22:00:00+00:00",
+                          "2025-03-10 22:00:00+00:00",
+                          "2025-03-11 22:00:00+00:00",
+                          "2025-03-12 22:00:00+00:00",
+                          "2025-03-13 22:00:00+00:00",
+                          "2025-03-14 22:00:00+00:00",
+                          "2025-03-15 22:00:00+00:00",
+                          "2025-03-16 22:00:00+00:00",
+                          "2025-03-17 22:00:00+00:00",
+                          "2025-03-18 22:00:00+00:00",
+                          "2025-03-19 22:00:00+00:00",
+                          "2025-03-20 22:00:00+00:00",
+                          "2025-03-21 22:00:00+00:00",
+                          "2025-03-22 22:00:00+00:00",
+                          "2025-03-23 22:00:00+00:00",
+                          "2025-03-24 22:00:00+00:00",
+                          "2025-03-25 22:00:00+00:00",
+                          "2025-03-26 22:00:00+00:00",
+                          "2025-03-27 22:00:00+00:00",
+                          "2025-03-28 22:00:00+00:00",
+                          "2025-03-29 22:00:00+00:00",
+                          "2025-03-30 22:00:00+00:00"
+                        ],
+                        "total_amount": [
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0,
+                          0
+                        ]
+                      },
+                      "current_grand_total_amount_actual": "448.49",
+                      "previous_grand_total_amount_actual": "0.00",
+                      "delta_grand_total_amount_actual": "448.49",
+                      "delta_grand_total_amount_perc_actual": 100,
+                      "current_grand_total_amount_theoretical": "12.75",
+                      "previous_grand_total_amount_theoretical": "12.75",
+                      "delta_grand_total_amount_theoretical": "12.75",
+                      "delta_grand_total_amount_perc_theoretical": 100,
+                      "utility_type": "water",
+                      "unit_of_measure": "Litres",
+                      "icon": ""
+                    },
+                    "total_count": null,
+                    "timestamp": 1723108298846
+                  }
+      parameters:
+        - $ref: "#/components/parameters/reports_start_time"
+        - $ref: "#/components/parameters/reports_end_time"
+        - $ref: "#/components/parameters/reports_resellers"
+        - $ref: "#/components/parameters/reports_organisations"
+        - $ref: "#/components/parameters/reports_companies"
+        - $ref: "#/components/parameters/reports_devices"
+        - $ref: "#/components/parameters/reports_sites"
+        - $ref: "#/components/parameters/reports_utilities"
+        - $ref: "#/components/parameters/reports_current_period_only"
+        - $ref: "#/components/parameters/reports_monthly"
 
 
   '/reports/transactions/totals_current_previous':
     get:
       tags:
         - Data
-        - Report
-        - Transactions Totals Current Previous
+        - Utility Reports
+        - Utilities Transactions Totals Current Previous
       operationId: getTransactionsTotalsCurrentPrevious
       x-tag-permissions:
         - resellers
@@ -10984,7 +13699,7 @@ paths:
                 example:
                   {
                     "success": true,
-                    "data": {
+                    "data": [ {
                       "current_period": {
                         "day_of_week": [
                           "Wed",
@@ -11070,13 +13785,14 @@ paths:
                       "delta_grand_total_count": "-32,772",
                       "delta_grand_total_count_perc": -17.37,
                       "currency": "ZAR"
-                    },
+                    } ],
                     "total_count": null,
                     "timestamp": 1723108298846
                   }
       parameters:
         - $ref: "#/components/parameters/reports_start_time"
         - $ref: "#/components/parameters/reports_end_time"
+        - $ref: "#/components/parameters/reports_resellers"
         - $ref: "#/components/parameters/reports_organisations"
         - $ref: "#/components/parameters/reports_companies"
         - $ref: "#/components/parameters/reports_devices"
@@ -11086,13 +13802,17 @@ paths:
         - $ref: "#/components/parameters/reports_providers"
         - $ref: "#/components/parameters/reports_status_codes"
         - $ref: "#/components/parameters/reports_success"
+        - $ref: "#/components/parameters/reports_current_period_only"
+        - $ref: "#/components/parameters/reports_monthly"
+        - $ref: "#/components/parameters/currency_codes"
+
 
   '/reports/transactions/perc_escrow_current_previous':
     get:
       tags:
         - Data
-        - Report
-        - Transactions Perc Escrow Current Previous
+        - Utility Reports
+        - Utilities Transactions Perc Escrow Current Previous
       operationId: getPercEscrowInPeriod
       x-tag-permissions:
         - resellers
@@ -11130,7 +13850,7 @@ paths:
                 example:
                   {
                     "success": true,
-                    "data": {
+                    "data": [ {
                       "current_period": {
                         "day_of_week": [
                           "Sat",
@@ -11193,19 +13913,24 @@ paths:
                       },
                       "upper_limit": 0.8,
                       "currency": "ZAR"
-                    },
+                    } ],
                     "total_count": null,
                     "timestamp": 1723108298846
                   }
       parameters:
         - $ref: "#/components/parameters/reports_start_time"
         - $ref: "#/components/parameters/reports_end_time"
+        - $ref: "#/components/parameters/reports_resellers"
         - $ref: "#/components/parameters/reports_organisations"
         - $ref: "#/components/parameters/reports_companies"
         - $ref: "#/components/parameters/reports_devices"
         - $ref: "#/components/parameters/reports_kiosks"
         - $ref: "#/components/parameters/reports_sites"
         - $ref: "#/components/parameters/reports_providers"
+        - $ref: "#/components/parameters/reports_status_codes"
+        - $ref: "#/components/parameters/reports_monthly"
+        - $ref: "#/components/parameters/currency_codes"
+
 
   '/reports/devices/failed_transactions':
     get:
@@ -11278,11 +14003,17 @@ paths:
                     "timestamp": 1723628631562
                   }
       parameters:
+        - $ref: "#/components/parameters/reports_resellers"
         - $ref: "#/components/parameters/reports_organisations"
         - $ref: "#/components/parameters/reports_companies"
         - $ref: "#/components/parameters/reports_sites"
         - $ref: "#/components/parameters/reports_devices"
-
+        - $ref: "#/components/parameters/reports_status_codes"
+        - $ref: "#/components/parameters/reports_providers"
+        - $ref: "#/components/parameters/reports_limit"
+        - $ref: "#/components/parameters/reports_start_time"
+        - $ref: "#/components/parameters/reports_end_time"
+        - $ref: "#/components/parameters/reports_monthly"
 
   '/reports/sites/failed_transactions':
     get:
@@ -11351,9 +14082,18 @@ paths:
                     "timestamp": 1723628631562
                   }
       parameters:
+        - $ref: "#/components/parameters/reports_resellers"
         - $ref: "#/components/parameters/reports_organisations"
         - $ref: "#/components/parameters/reports_companies"
         - $ref: "#/components/parameters/reports_sites"
+        - $ref: "#/components/parameters/reports_devices"
+        - $ref: "#/components/parameters/reports_status_codes"
+        - $ref: "#/components/parameters/reports_providers"
+        - $ref: "#/components/parameters/reports_limit"
+        - $ref: "#/components/parameters/reports_start_time"
+        - $ref: "#/components/parameters/reports_end_time"
+        - $ref: "#/components/parameters/reports_monthly"
+
 
   '/reports/companies/failed_transactions':
     get:
@@ -11418,8 +14158,17 @@ paths:
                     "timestamp": 1723628631562
                   }
       parameters:
-        - $ref: "#/components/parameters/reports_companies"
+        - $ref: "#/components/parameters/reports_resellers"
         - $ref: "#/components/parameters/reports_organisations"
+        - $ref: "#/components/parameters/reports_companies"
+        - $ref: "#/components/parameters/reports_sites"
+        - $ref: "#/components/parameters/reports_devices"
+        - $ref: "#/components/parameters/reports_status_codes"
+        - $ref: "#/components/parameters/reports_providers"
+        - $ref: "#/components/parameters/reports_limit"
+        - $ref: "#/components/parameters/reports_start_time"
+        - $ref: "#/components/parameters/reports_end_time"
+        - $ref: "#/components/parameters/reports_monthly"
 
 
   '/reports/transactions/totals_by_provider_in_period':
@@ -11466,14 +14215,29 @@ paths:
                     "success": true,
                     "data": [
                       {
-                        "total_amount": 3095386.36,
-                        "total_count": 102738,
-                        "provider_name": "SnapScan",
-                        "provider_logo_url": "snapscan.png",
-                        "provider_color": "#309dbe",
-                        "perc_total": 59.11,
                         "currency": "ZAR",
-                        "grand_total_count": 173816
+                        "data": [
+                          {
+                            "total_amount": "ZAR 689.00",
+                            "total_count": "69",
+                            "provider_name": "MiFare",
+                            "provider_logo_url": "mifare.png",
+                            "provider_color": "#c7d401",
+                            "perc_total": 71.13,
+                            "currency": "ZAR",
+                            "grand_total_count": "97"
+                          },
+                          {
+                            "total_amount": "ZAR 267.00",
+                            "total_count": "28",
+                            "provider_name": "SnapScan",
+                            "provider_logo_url": "snapscan.png",
+                            "provider_color": "#309dbe",
+                            "perc_total": 28.87,
+                            "currency": "ZAR",
+                            "grand_total_count": "97"
+                          }
+                        ]
                       }
                     ],
                     "entries": 1,
@@ -11483,6 +14247,7 @@ paths:
       parameters:
         - $ref: "#/components/parameters/reports_start_time"
         - $ref: "#/components/parameters/reports_end_time"
+        - $ref: "#/components/parameters/reports_resellers"
         - $ref: "#/components/parameters/reports_organisations"
         - $ref: "#/components/parameters/reports_companies"
         - $ref: "#/components/parameters/reports_devices"
@@ -11492,6 +14257,8 @@ paths:
         - $ref: "#/components/parameters/reports_providers"
         - $ref: "#/components/parameters/reports_status_codes"
         - $ref: "#/components/parameters/reports_success"
+        - $ref: "#/components/parameters/reports_monthly"
+        - $ref: "#/components/parameters/currency_codes"
 
 
   '/reports/transactions/totals_by_status_code_in_period':
@@ -11565,6 +14332,7 @@ paths:
         - $ref: "#/components/parameters/reports_providers"
         - $ref: "#/components/parameters/reports_status_codes"
         - $ref: "#/components/parameters/reports_success"
+        - $ref: "#/components/parameters/currency_codes"
 
 
   '/reports/devices/total_devices_by_current_status':
@@ -11640,6 +14408,7 @@ paths:
                     "timestamp": 1723108298846
                   }
       parameters:
+        - $ref: "#/components/parameters/reports_resellers"
         - $ref: "#/components/parameters/reports_organisations"
         - $ref: "#/components/parameters/reports_companies"
         - $ref: "#/components/parameters/reports_sites"
@@ -11717,6 +14486,7 @@ paths:
                     "timestamp": 1723108298846
                   }
       parameters:
+        - $ref: "#/components/parameters/reports_resellers"
         - $ref: "#/components/parameters/reports_organisations"
         - $ref: "#/components/parameters/reports_companies"
         - $ref: "#/components/parameters/reports_sites"
@@ -12222,7 +14992,8 @@ paths:
                             ]
                           }
                         ],
-                        "compute_time_seconds": 0
+                        "compute_time_seconds": 0,
+                        "currency_code": "ZAR"
                       }
                     ],
                     "total_count": null,
@@ -12235,6 +15006,11 @@ paths:
         - $ref: "#/components/parameters/reports_sites"
         - $ref: "#/components/parameters/reports_status_codes"
         - $ref: "#/components/parameters/reports_providers"
+        - $ref: "#/components/parameters/reports_start_time"
+        - $ref: "#/components/parameters/reports_end_time"
+        - $ref: "#/components/parameters/currency_codes"
+
+
 
   '/reports/connectivity/devices':
     get:
@@ -12376,6 +15152,12 @@ paths:
         - $ref: "#/components/parameters/reports_sites"
         - $ref: "#/components/parameters/reports_companies"
         - $ref: "#/components/parameters/reports_organisations"
+        - $ref: "#/components/parameters/reports_resellers"
+        - $ref: "#/components/parameters/reports_limit"
+        - $ref: "#/components/parameters/reports_offset"
+        - $ref: "#/components/parameters/reports_pos_types"
+        - $ref: "#/components/parameters/reports_export"
+
 
   '/reports/connectivity/pos_types':
     get:
@@ -12457,6 +15239,7 @@ paths:
         - $ref: "#/components/parameters/reports_sites"
         - $ref: "#/components/parameters/reports_companies"
         - $ref: "#/components/parameters/reports_organisations"
+        - $ref: "#/components/parameters/reports_resellers"
 
   '/reports/connectivity/percentiles':
     get:
@@ -12525,6 +15308,8 @@ paths:
         - $ref: "#/components/parameters/reports_sites"
         - $ref: "#/components/parameters/reports_companies"
         - $ref: "#/components/parameters/reports_organisations"
+        - $ref: "#/components/parameters/reports_resellers"
+
 
   '/biometrics/face_compare':
     post:
@@ -13032,7 +15817,6 @@ paths:
                 source_uid:
                   type: string
                   maxLength: 50
-                  pattern: ^[a-zA-Z0-9]+$
                   minLength: 1
                   description: Unique identification for the device.
                   example: 'ae23db32'
@@ -13051,21 +15835,19 @@ paths:
                   example: '20.10'
                 intent_type_id:
                   type: number
-                  enum: [ 1, 2, 3 ]
+                  enum: [ 1, 2, 3, 4, 5 ]
                   description: Specify the type of intent we are working with. 1 = activation for all devices in the metadata object, 2 = mifare topup, 3 = kiosks.
                 source_currency:
                   type: string
-                  example: "$"
-                  maxLength: 5
-                  minLength: 1
-                  pattern: '(?:ZAR|USD|EUR)'
+                  example: 'USD'
+                  maxLength: 3
+                  minLength: 3
                   description: Defines the type of currency used for the payment.
                 target_currency:
                   type: string
-                  example: "$"
-                  maxLength: 5
-                  minLength: 1
-                  pattern: '(?:ZAR|USD|EUR)'
+                  example: 'USD'
+                  maxLength: 3
+                  minLength: 3
                   description: Defines the type of currency used for the payment.
                 target_type:
                   type: string
@@ -13077,6 +15859,9 @@ paths:
                   description: Identifiable value for the target of the intent.
                   maxLength: 256
                   example: 'wallet_topup_746en8a'
+                bank_card_guid:
+                  type: string
+                  description: Unique identification for the bank card, used for instant payments.
                 metadata:
                   type: string
                   description: Must be a JSON object string. This is used to store additional information about the intent.
@@ -13089,7 +15874,7 @@ paths:
                   maxLength: 320
                   minLength: 1
                   pattern: '^[a-zA-Z0-9_.+-]+@[a-zA-Z0-9-]+\.[a-zA-Z0-9-.]+$'
-                  description: The amount of seconds the intent will be valid for. If not specified, defaults to 300 seconds (5 min).
+                  description: The email used to send payment receipts
               required: [ "company_id", "source_provider_id", "source_reference", "source_uid", "intent_type_id" ]
       responses:
         '401':
@@ -13267,6 +16052,130 @@ paths:
                     "timestamp": 1723108298846
                   }
 
+  '/imports/presigned-url':
+    post:
+      tags:
+        - Data
+        - Imports
+      operationId: generateImportUrl
+      summary: Generate Presigned URL
+      description: Generates a presigned URL to directly upload a CSV file to S3.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - module
+                - filename
+                - contentType
+              properties:
+                module:
+                  type: string
+                filename:
+                  type: string
+                contentType:
+                  type: string
+      responses:
+        '401':
+          description: Authorization information is missing or invalid.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UnauthorizedResponse"
+        '400':
+          description: Bad request.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        '200':
+          description: Returns result object created by query
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ImportsPresignedUrlResponse"
+                example:
+                  {
+                    "success": true,
+                    "data": [
+                      {
+                        "url": "https://payway-api-imports.889bd6e5c6aa7faa6d9faf4c2393110b.r2.cloudflarestorage.com",
+                        "s3_filename": "my_file.csv"
+                      }
+                    ],
+                    "entries": 1,
+                    "total_count": null,
+                    "timestamp": 1723108298846
+                  }
+
+  '/imports/trigger':
+    post:
+      tags:
+        - Functions
+        - Imports
+      operationId: triggerImport
+      summary: Trigger Data Import
+      description: Triggers the backend service to start importing a previously uploaded CSV file.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - module
+                - s3_filename
+                - mappings
+              properties:
+                module:
+                  type: string
+                s3_filename:
+                  type: string
+                mappings:
+                  type: object
+                static_mappings:
+                  type: object
+                header_row:
+                  type: boolean
+                  default: true
+      responses:
+        '401':
+          description: Authorization information is missing or invalid.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UnauthorizedResponse"
+        '400':
+          description: Bad request.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        '200':
+          description: Returns result object created by query
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ImportsTriggerResponse"
+                example:
+                  {
+                    "success": true,
+                    "data": [
+                      {
+                        "message": "Import triggered successfully"
+                      }
+                    ],
+                    "entries": 1,
+                    "total_count": null,
+                    "timestamp": 1723108298846
+                  }
+
 components:
   securitySchemes:
     userToken:
@@ -13339,6 +16248,8 @@ components:
             id:
               type: integer
             name:
+              type: string
+            currency_code:
               type: string
         access_levels:
           type: object
@@ -13439,6 +16350,22 @@ components:
               type: array
               items:
                 type: string
+        roles:
+          type: object
+          description: All the roles this user is linked to.
+          properties:
+            id:
+              type: array
+              items:
+                type: integer
+            name:
+              type: array
+              items:
+                type: string
+        company_id_list:
+          type: array
+          items:
+            type: integer
         active:
           type: boolean
     QuotasResponse:
@@ -13450,7 +16377,11 @@ components:
           type: string
         operation_id:
           type: string
-        quota_limit:
+        decrement_operation_id:
+          type: string
+        quota_limit_lower:
+          type: integer
+        quota_limit_upper:
           type: integer
         updated_at:
           type: string
@@ -13465,9 +16396,52 @@ components:
               type: number
             name:
               type: string
+    CompaniesQuotasResponse:
+      type: object
+      properties:
+        id:
+          type: integer
+        invoice_reference:
+          type: string
+        invoice_date:
+          type: string
+        unlimited:
+          type: boolean
+        quota_limit:
+          type: number
+        total_used:
+          type: number
+        percentage_used:
+          type: number
+        created_at:
+          type: string
+        expire_date:
+          type: string
+        active:
+          type: boolean
+        companies:
+          type: object
+          properties:
+            id:
+              type: number
+            name:
+              type: string
+        quotas:
+          type: object
+          properties:
+            id:
+              type: number
+            name:
+              type: string
+            quota_limit_lower:
+              type: number
+            quota_limit_upper:
+              type: number
     QuotasUsageResponse:
       type: object
       properties:
+        companies_quotas_id:
+          type: integer
         quotas_id:
           type: integer
         quota_name:
@@ -13480,8 +16454,15 @@ components:
           type: boolean
         invoice_reference:
           type: string
-        invoice_id:
-          type: integer
+        companies:
+          type: array
+          items:
+            type: object
+            properties:
+              id:
+                type: integer
+              name:
+                type: string
         users:
           type: array
           items:
@@ -13526,6 +16507,10 @@ components:
           type: boolean
         active:
           type: boolean
+        currency_codes:
+          type: array
+          items:
+            type: string
     PasswordResetResponse:
       type: string
       description: Response returned by Firebase
@@ -13637,6 +16622,10 @@ components:
           type: string
         logo_url:
           type: string
+        support_contact_number:
+          type: string
+        support_email:
+          type: string
         active:
           type: boolean
     OrganisationsResponse:
@@ -13655,6 +16644,8 @@ components:
         lat_lng:
           type: string
         logo_url:
+          type: string
+        currency_code:
           type: string
         active:
           type: boolean
@@ -13692,6 +16683,12 @@ components:
           type: string
           description: GZIPed string of custom HTML used for email templates.
         logo_url:
+          type: string
+        sap:
+          type: string
+        support_text:
+          type: string
+        booking_blocked_text:
           type: string
         active:
           type: boolean
@@ -13844,7 +16841,7 @@ components:
         channels:
           type: integer
         minutes_connected:
-          type: integer
+          type: string
         heartbeat_rate:
           type: string
         status_code:
@@ -13867,7 +16864,7 @@ components:
           description: Boolean representing the connection of the device.
         last_online:
           type: string
-          description: The last time we saw the device had an activate connection with MQTT.
+          description: The last time we saw the device had an active connection with MQTT.
         last_transaction_date:
           type: string
           description: The last time any transaction occurred on the device.
@@ -13894,6 +16891,8 @@ components:
             id:
               type: integer
             name:
+              type: string
+            currency_code:
               type: string
         companies:
           type: object
@@ -13948,7 +16947,7 @@ components:
               type: integer
             name:
               type: string
-    KiosksResponse:
+    TelemetryDevicesResponse:
       type: object
       properties:
         id:
@@ -13958,21 +16957,41 @@ components:
         uid:
           type: string
           description: Unique identification for the device.
-        imsi:
-          type: string
-          description: International Mobile Subscriber Identity or Service Set Identifier (SSID).
-        imei:
-          type: string
-          description: IMEI of kiosk device.
         polling_frequency:
           type: integer
           description: Expected number of polled calls from the device.
-        software_version:
+        conversion_factor:
+          type: integer
+          description: The conversion factor for the telemetry device
+        time_zone:
+          type: integer
+          description: Timezone offset of the device in hours.
+        time_offset:
+          type: integer
+        firmware_version:
           type: string
         life_days:
           type: integer
+        ssid:
+          type: string
+          description: Service Set Identifier for WiFi devices.
+        password:
+          type: string
+          description: Service Set Identifier password for WiFi Devices.
         connected_at:
           type: string
+        created_at:
+          type: string
+          description: Time of creation.
+        csq:
+          type: string
+          description: Signal quality
+        multiplier:
+          type: integer
+          description: Integer Value to multiply the incoming paid value by.
+        divider:
+          type: integer
+          description: Integer Value to divide the incoming paid value by.
         peer_host:
           type: string
         async_ratio:
@@ -13982,7 +17001,7 @@ components:
         channels:
           type: integer
         minutes_connected:
-          type: integer
+          type: string
         heartbeat_rate:
           type: string
         status_code:
@@ -13991,22 +17010,16 @@ components:
           type: integer
         serial_number:
           type: string
-          description: Serial number of the physical machine.
+          description: Serial number of the physical device.
         online:
           type: boolean
           description: Boolean representing the connection of the device.
         last_online:
           type: string
-          description: The last time we saw the device had an activate connection with MQTT.
-        last_transaction_date:
+          description: The last time we saw the device had an active connection with MQTT.
+        last_update_date:
           type: string
-          description: The last time any transaction occurred on the device.
-        mdb_online:
-          type: boolean
-        multiplier:
-          type: integer
-        divider:
-          type: integer
+          description: The last time any metric was sent from the device.
         active:
           type: boolean
         resellers:
@@ -14061,6 +17074,135 @@ components:
               type: integer
             name:
               type: string
+        utility_types:
+          type: object
+          properties:
+            id:
+              type: integer
+            name:
+              type: string
+    KiosksResponse:
+      type: object
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+        uid:
+          type: string
+          description: Unique identification for the device.
+        imsi:
+          type: string
+          description: International Mobile Subscriber Identity or Service Set Identifier (SSID).
+        imei:
+          type: string
+          description: IMEI of kiosk device.
+        polling_frequency:
+          type: integer
+          description: Expected number of polled calls from the device.
+        software_version:
+          type: string
+        life_days:
+          type: integer
+        connected_at:
+          type: string
+        peer_host:
+          type: string
+        async_ratio:
+          type: string
+        protocol:
+          type: string
+        channels:
+          type: integer
+        minutes_connected:
+          type: string
+        heartbeat_rate:
+          type: string
+        status_code:
+          type: integer
+        asset_state_id:
+          type: integer
+        serial_number:
+          type: string
+          description: Serial number of the physical machine.
+        online:
+          type: boolean
+          description: Boolean representing the connection of the device.
+        last_online:
+          type: string
+          description: The last time we saw the device had an activate connection with MQTT.
+        last_transaction_date:
+          type: string
+          description: The last time any transaction occurred on the device.
+        status_updated_at:
+          type: string
+          description: The last time the device update the mdb_online and/or bluetooth_connected status.
+        mdb_online:
+          type: boolean
+        bluetooth_connected:
+          type: boolean
+        vmc_id:
+          type: string
+        multiplier:
+          type: integer
+        divider:
+          type: integer
+        active:
+          type: boolean
+        resellers:
+          type: object
+          properties:
+            id:
+              type: array
+              items:
+                type: integer
+            name:
+              type: array
+              items:
+                type: string
+            id_name:
+              type: array
+              items:
+                type: string
+        organisations:
+          type: object
+          properties:
+            id:
+              type: integer
+            name:
+              type: string
+            currency_code:
+              type: string
+        companies:
+          type: object
+          properties:
+            id:
+              type: integer
+            name:
+              type: string
+        sites:
+          type: object
+          properties:
+            id:
+              type: integer
+            name:
+              type: string
+        status_codes:
+          type: object
+          properties:
+            id:
+              type: integer
+            name:
+              type: string
+            code:
+              type: integer
+        asset_states:
+          type: object
+          properties:
+            id:
+              type: integer
+            name:
+              type: string
         pos_types:
           type: object
           properties:
@@ -14077,10 +17219,30 @@ components:
               type: integer
             name:
               type: string
+    ConfigsKiosksResponse:
+      type: object
+      properties:
+        identifier:
+          type: integer
+        data:
+          type: object
+        type:
+          type: string
+        version:
+          type: integer
     DevicesActivateResponse:
       type: object
       properties:
         device_id:
+          type: integer
+        reason:
+          type: string
+        success:
+          type: boolean
+    KiosksActivateResponse:
+      type: object
+      properties:
+        kiosk_id:
           type: integer
         reason:
           type: string
@@ -14207,6 +17369,8 @@ components:
         color:
           type: string
           description: Hex code colour
+        default_callback_url:
+          type: string
         active:
           type: boolean
     PosTypesResponse:
@@ -14252,6 +17416,12 @@ components:
         pwm_off_time:
           type: integer
           description: Used to configure coin pulse off time for machine.
+        water_consumption:
+          type: number
+          description: Used to configure water consumption for machine.
+        electrical_consumption:
+          type: number
+          description: Used to configure electrical consumption for machine.
         active:
           type: boolean
         resellers:
@@ -14571,6 +17741,8 @@ components:
           type: integer
         payment_date:
           type: string
+        payment_intent_uid:
+          type: string
         customer_name:
           type: string
         multiplier:
@@ -14599,6 +17771,10 @@ components:
         source:
           type: string
           description: Where/what processed our request. Can be used to identify source of processed payment.
+        water_consumption:
+          type: number
+        electrical_consumption:
+          type: number
         created_at:
           type: string
         status_code:
@@ -14656,6 +17832,142 @@ components:
             name:
               type: string
         organisations:
+          type: object
+          properties:
+            id:
+              type: integer
+            name:
+              type: string
+            currency_code:
+              type: string
+    CustomerTransactionsResponse:
+      type: object
+      properties:
+        id:
+          type: integer
+        acknowledged:
+          type: integer
+        first_name:
+          type: string
+        last_name:
+          type: string
+        contact_number:
+          type: string
+        identification:
+          type: string
+        email:
+          type: string
+        uid:
+          type: string
+        amount:
+          type: number
+        tendered_amount:
+          type: number
+        payment_id:
+          type: string
+        payment_reference:
+          type: string
+        time:
+          type: string
+        timestamp:
+          type: integer
+        payment_date:
+          type: string
+        payment_intent_uid:
+          type: string
+        uuid:
+          type: string
+        currency_code:
+          type: string
+          description: Type of currency used in transaction.
+        source:
+          type: string
+          description: Where/what processed our request. Can be used to identify source of processed payment.
+        created_at:
+          type: string
+        status_code:
+          type: object
+          properties:
+            id:
+              type: integer
+            name:
+              type: string
+            code:
+              type: integer
+            success:
+              type: boolean
+            refund:
+              type: boolean
+        providers:
+          type: object
+          properties:
+            id:
+              type: integer
+            name:
+              type: string
+            logo_url:
+              type: string
+            color:
+              type: string
+        companies:
+          type: object
+          properties:
+            id:
+              type: integer
+            name:
+              type: string
+        organisations:
+          type: object
+          properties:
+            id:
+              type: integer
+            name:
+              type: string
+    UtilitiesTelemetryResponse:
+      properties:
+        id:
+          type: integer
+        uid:
+          type: string
+        status:
+          type: number
+        value:
+          type: number
+        timestamp:
+          type: string
+        created_at:
+          type: string
+        telemetry_devices:
+          type: object
+          properties:
+            id:
+              type: integer
+            name:
+              type: string
+            uid:
+              type: string
+        sites:
+          type: object
+          properties:
+            id:
+              type: integer
+            name:
+              type: string
+        companies:
+          type: object
+          properties:
+            id:
+              type: integer
+            name:
+              type: string
+        organisations:
+          type: object
+          properties:
+            id:
+              type: integer
+            name:
+              type: string
+        utility_type:
           type: object
           properties:
             id:
@@ -14769,6 +18081,8 @@ components:
         id:
           type: integer
         name:
+          type: string
+        application_name:
           type: string
         active:
           type: boolean
@@ -14956,6 +18270,19 @@ components:
           properties:
             full_url:
               type: string
+    CustomersBankCardResponse:
+      type: object
+      properties:
+        customer_id:
+          type: integer
+        card_guid:
+          type: string
+        masked_pan:
+          type: string
+        expiry:
+          type: string
+        merchant_reference:
+          type: string
     BookingsStatusResponse:
       type: object
       properties:
@@ -15225,6 +18552,15 @@ components:
           type: integer
         name:
           type: string
+    TelemetryUtilitiesTypesResponse:
+      type: object
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+        unit_of_measure:
+          type: string
     UsersAccessResponse:
       type: object
       properties:
@@ -15320,30 +18656,39 @@ components:
     TransactionsTotalsByProviderInPeriodResponse:
       type: object
       properties:
-        total_amount:
-          type: number
-          description: Total sales value of specific provider.
-        total_count:
-          type: integer
-          description: Total sales amount of specific provider.
-        provider_name:
-          type: string
-          description: The name of the provider.
-        provider_logo_url:
-          type: string
-          description: Logo URL path for provider.
-        provider_color:
-          type: string
-          description: Providers colour used in frontend.
-        perc_total:
-          type: number
-          description: Percentage of certain providers total transactions amount.
         currency:
           type: string
-          description: Type of currency report is calculated in.
-        grand_total_count:
-          type: integer
-          description: Total amount of transactions amount.
+          description: The currency group for the following data.
+        data:
+          type: array
+          description: List of provider totals for this currency.
+          items:
+            type: object
+            properties:
+              total_amount:
+                type: string
+                description: Total sales value of specific provider.
+              total_count:
+                type: string
+                description: Total sales amount of specific provider.
+              provider_name:
+                type: string
+                description: The name of the provider.
+              provider_logo_url:
+                type: string
+                description: Logo URL path for provider.
+              provider_color:
+                type: string
+                description: Providers colour used in frontend.
+              perc_total:
+                type: number
+                description: Percentage of certain providers total transactions amount.
+              currency:
+                type: string
+                description: Type of currency report is calculated in.
+              grand_total_count:
+                type: string
+                description: Total amount of transactions amount.
     TransactionsPercEscrowCurrentPreviousResponse:
       type: object
       properties:
@@ -15770,6 +19115,18 @@ components:
           type: integer
         site_id:
           type: integer
+    ImportsTriggerResponse:
+      type: object
+      properties:
+        message:
+          type: string
+    ImportsPresignedUrlResponse:
+      type: object
+      properties:
+        url:
+          type: string
+        s3_filename:
+          type: string
     ReportsConnectivityPercentilesResponse:
       type: object
       properties:
@@ -15859,6 +19216,91 @@ components:
         actual_polls:
           type: number
         theoretical_polls:
+          type: string
+    ReportsTotalUtilitiesBySiteResponse:
+      type: object
+      properties:
+        total_amount:
+          type: string
+        site_name:
+          type: string
+        site_id:
+          type: integer
+        utility_name:
+          type: string
+        unit_of_measure:
+          type: string
+    UtilitiesPeriodData:
+      type: object
+      properties:
+        day_of_week:
+          type: array
+          items:
+            type: string
+        date:
+          type: array
+          items:
+            type: string
+        total_amount:
+          type: array
+          items:
+            type: number
+    UtilitiesTotalCurrentPreviousResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: object
+          properties:
+            current_period_actual:
+              $ref: "#/components/schemas/UtilitiesPeriodData"
+            current_period_theoretical:
+              $ref: "#/components/schemas/UtilitiesPeriodData"
+            previous_period_actual:
+              $ref: "#/components/schemas/UtilitiesPeriodData"
+            previous_period_theoretical:
+              $ref: "#/components/schemas/UtilitiesPeriodData"
+            current_grand_total_amount_actual:
+              type: string
+            previous_grand_total_amount_actual:
+              type: string
+            delta_grand_total_amount_actual:
+              type: string
+            delta_grand_total_amount_perc_actual:
+              type: number
+            current_grand_total_amount_theoretical:
+              type: string
+            previous_grand_total_amount_theoretical:
+              type: string
+            delta_grand_total_amount_theoretical:
+              type: string
+            delta_grand_total_amount_perc_theoretical:
+              type: number
+            utility_type:
+              type: string
+            unit_of_measure:
+              type: string
+            icon:
+              type: string
+        total_count:
+          type: integer
+          nullable: true
+        timestamp:
+          type: integer
+          format: int64
+    TotalUtilitiesBySiteResponse:
+      type: object
+      properties:
+        totals:
+          type: array
+          items:
+            $ref: "#/components/schemas/ReportsTotalUtilitiesBySiteResponse"
+        utility_type:
+          type: string
+        unit_of_measure:
+          type: string
+        metering:
           type: string
 
     # Common
@@ -16017,6 +19459,17 @@ components:
         id:
           value: 12
           summary: Search by specific device
+    kioskIdParam:
+      in: path
+      name: kiosk_id
+      required: true
+      schema:
+        allOf:
+          - $ref: "#/components/schemas/numberIndex"
+      examples:
+        id:
+          value: 12
+          summary: Search by specific kiosk
     cardUidParam:
       in: path
       name: card_number
@@ -16240,6 +19693,36 @@ components:
           value: "1,2,4"
           summary: Comma separated IDs
 
+    companiesQuotasIdParam:
+      in: query
+      name: companies_quotas_id
+      required: false
+      schema:
+        type: string
+        minItems: 1
+      examples:
+        single:
+          value: 1
+          summary: Single ID
+        multiple:
+          value: "1,2,4"
+          summary: Comma separated IDs
+
+    quotasIdParam:
+      in: query
+      name: quotas_id
+      required: false
+      schema:
+        type: string
+        minItems: 1
+      examples:
+        single:
+          value: 1
+          summary: Single ID
+        multiple:
+          value: "1,2,4"
+          summary: Comma separated IDs
+
     countParam:
       in: query
       name: count_entries
@@ -16280,7 +19763,6 @@ components:
       in: query
       name: start_time
       schema:
-        additionalProperties: true
         anyOf:
           - type: string
             anyOf:
@@ -16302,9 +19784,8 @@ components:
           summary: Returns data with start time specified.
     reports_end_time:
       in: query
-      name: start_time
+      name: end_time
       schema:
-        additionalProperties: true
         anyOf:
           - type: string
             anyOf:
@@ -16328,7 +19809,6 @@ components:
       in: query
       name: resellers
       schema:
-        additionalProperties: true
         type: string
       examples:
         resellers:
@@ -16338,7 +19818,6 @@ components:
       in: query
       name: organisations
       schema:
-        additionalProperties: true
         type: string
       examples:
         organisations:
@@ -16348,7 +19827,6 @@ components:
       in: query
       name: companies
       schema:
-        additionalProperties: true
         type: string
       examples:
         companies:
@@ -16358,7 +19836,6 @@ components:
       in: query
       name: sites
       schema:
-        additionalProperties: true
         type: string
       examples:
         sites:
@@ -16368,7 +19845,6 @@ components:
       in: query
       name: devices
       schema:
-        additionalProperties: true
         type: string
       examples:
         devices:
@@ -16378,17 +19854,24 @@ components:
       in: query
       name: kiosks
       schema:
-        additionalProperties: true
         type: string
       examples:
         devices:
           value: "104"
           summary: Search by specified kiosk.
+    reports_utilities:
+      in: query
+      name: utilities
+      schema:
+        type: string
+      examples:
+        sites:
+          value: "1"
+          summary: Search by specified utility.
     reports_providers:
       in: query
       name: providers
       schema:
-        additionalProperties: true
         type: string
       examples:
         providers:
@@ -16398,7 +19881,6 @@ components:
       in: query
       name: status_codes
       schema:
-        additionalProperties: true
         type: string
       examples:
         status_codes:
@@ -16408,32 +19890,92 @@ components:
       in: query
       name: emulations
       schema:
-        additionalProperties: true
         type: string
       examples:
         emulations:
           value: "4"
           summary: Search by specified emulations.
+    reports_pos_types:
+      in: query
+      name: pos_types
+      schema:
+        type: string
+      examples:
+        companies:
+          value: "6"
+          summary: Search by specified pos type.
+    reports_export:
+      in: query
+      name: export
+      schema:
+        type: boolean
+      examples:
+        export:
+          value: true
+          summary: Request export
     reports_success:
       in: query
       name: success
       schema:
-        additionalProperties: true
         type: boolean
       examples:
         success:
           value: true
           summary: Search by specified success.
+    reports_monthly:
+      in: query
+      name: monthly
+      schema:
+        type: boolean
+      examples:
+        success:
+          value: true
+          summary: Search by month.
+    reports_current_period_only:
+      in: query
+      name: current_period_only
+      schema:
+        type: boolean
+      examples:
+        current_period_only:
+          value: true
+          summary: Return data for this period only.
     reports_percentile:
       in: query
       name: percentile
       schema:
-        additionalProperties: true
         type: number
       examples:
         percentile:
           value: 0.67
           summary: Apply specified percentile.
+    reports_limit:
+      in: query
+      name: limit
+      schema:
+        type: number
+      examples:
+        limit:
+          value: 10
+          summary: Apply specified limit.
+    reports_offset:
+      in: query
+      name: offset
+      schema:
+        type: number
+      examples:
+        offset:
+          value: 10
+          summary: Apply specified offset.
+    currency_codes:
+      in: query
+      name: currency_codes
+      schema:
+        type: string
+      examples:
+        companies:
+          value: "ZAR,USD"
+          summary: Search by specified currency code.
 security:
   - userToken: [ ]
 

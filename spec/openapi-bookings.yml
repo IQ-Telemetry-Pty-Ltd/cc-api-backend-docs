@@ -44,6 +44,8 @@ tags:
     description: Endpoints that allow you to verify a customer using their verification code.
   - name: Customers
     description: Endpoints that allow you to interact with customers data.
+  - name: Payments
+    description: Endpoints that allow you to interact with payments.
 
 
 x-tagGroups:
@@ -59,6 +61,9 @@ x-tagGroups:
   - name: Platform Configurations and Administration
     tags:
       - Customers
+  - name: Payments & Topup
+    tags:
+      - Payments
 
 servers:
   - url: '{scheme}://payway3.iqt.co.za/{version}/booking'
@@ -701,6 +706,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+        '429':
+          description: Bad request.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         '200':
           description: Returns email used for attempted verification
           content:
@@ -838,6 +849,8 @@ paths:
                           "id": 1,
                           "daily_booking_limit": 2,
                           "reserved_booking_limit": 4,
+                          "consent_email": false,
+                          "consent_number": false,
                           "blocked": false,
                           "email": "customer@customer.com",
                           "mifare_card_number": "V156373",
@@ -911,6 +924,278 @@ paths:
         schema:
           type: string
           pattern: ^[+-][0-9]$
+
+  '/customers/consent':
+    post:
+      tags:
+        - Functions
+        - Customers
+      summary: Update customer consent
+      description: |-
+        This endpoint allows customers to update their consent to receive marketing emails and notifications. 
+        This is used to comply with data protection regulations and to respect the customers preferences.
+
+      operationId: updateConsent
+      x-tag-permissions:
+        - customers
+      requestBody:
+        required: true
+        content:
+          'application/json':
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                consent_number:
+                  type: boolean
+                consent_email:
+                  type: boolean
+                fcm_token:
+                  type: string
+              minProperties: 1
+      responses:
+        '401':
+          description: Authorization information is missing or invalid.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UnauthorizedResponse"
+        '400':
+          description: Bad request.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        '429':
+          description: Bad request.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        '200':
+          description: Returns email used for attempted verification
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ConsentResponse"
+                example:
+                  {
+                    "success": true,
+                    "data": {
+                      "id": 1,
+                      "consent_number": true,
+                      "consent_email": true,
+                      "fcm_token": "1ef975f0-9fed-6e40-8ff7-66b0aee460f1"
+                    },
+                    "total_count": null,
+                    "timestamp": 1723639902458
+                  }
+
+  '/payments/generate':
+    post:
+      tags:
+        - Functions
+        - Payments
+      summary: Request payment for customer
+      description: |-
+        This endpoint requests a payment for a customer. This is built on the intent system on the main payway api.
+        For more information on the intent system, please refer to the [Payway API Documentation](https://docs.iqt.co.za/pages/docs.html#backend-api/tag/intents/POST/intents/generate).
+
+      operationId: createPayment
+      requestBody:
+        required: true
+        content:
+          'application/json':
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                source_provider_id:
+                  type: integer
+                  description: The Payway provider id that will be the source of the intent payment.
+                  example: 4
+                intent_type_id:
+                  type: integer
+                  description: The Payway intent id that will be used to generate the payment.
+                  example: 4
+                bank_card_guid:
+                  type: string
+                  description: The bank card guid that will be used to generate the payment.
+                metadata:
+                  type: string
+                  description: Must be a JSON object string. This is used to store additional information about the intent.
+              required: [ "metadata", "source_provider_id", "intent_type_id" ]
+      responses:
+        '401':
+          description: Authorization information is missing or invalid.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UnauthorizedResponse"
+        '400':
+          description: Bad request.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        '429':
+          description: Bad request.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        '200':
+          description: Returns email used for attempted verification
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/PaymentResponse"
+                example:
+                  {
+                    "success": true,
+                    "data": [
+                      {
+                        "amount": 10,
+                        "url": "https://agent.callpay.com/pay/hosted?payment_key=aaabbbvccc",
+                        "intent_type_id": 2,
+                        "success": true
+                      }
+                    ],
+                    "entries": 1,
+                    "total_count": null,
+                    "timestamp": 1723639902458
+                  }
+  '/payments/kiosk':
+    post:
+      tags:
+        - Functions
+        - Payments
+      summary: Request payment for customer
+      description: |-
+        This endpoint requests a payment for a kiosk and activates it. This is built on the intent system on the main payway api.
+        For more information on the intent system, please refer to the [Payway API Documentation](https://docs.iqt.co.za/pages/docs.html#backend-api/tag/intents/POST/intents/generate).
+
+      operationId: createPaymentActivateKiosk
+      requestBody:
+        required: true
+        content:
+          'application/json':
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                kiosk_id:
+                  type: integer
+                  description: The Payway kiosk id that will be the source of the intent payment.
+                  example: 4
+                mifare_site_id:
+                  type: integer
+                  description: The mifare site id that will be used to generate the payment.
+                  example: 1
+                amount:
+                  type: number
+                  description: The amount that will be used to generate the payment.
+                  example: 10.00
+                currency:
+                  type: string
+                  example: 'ZAR'
+                  maxLength: 3
+                  minLength: 3
+                  description: Defines the type of currency the payment will use.
+              required: [ "kiosk_id", "mifare_site_id", "amount", "currency" ]
+      responses:
+        '401':
+          description: Authorization information is missing or invalid.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UnauthorizedResponse"
+        '400':
+          description: Bad request.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        '429':
+          description: Bad request.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        '200':
+          description: Returns email used for attempted verification
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/PaymentResponse"
+                example:
+                  {
+                    "success": true,
+                    "data": [
+                      {
+                        "amount": 1,
+                        "url": "https://agent.callpay.com/pay/hosted?payment_key=key",
+                        "intent_type_id": 4,
+                        "success": true
+                      }
+                    ],
+                    "entries": 1,
+                    "total_count": null,
+                    "timestamp": 1723639902458
+                  }
+  '/payments/{id}':
+    get:
+      tags:
+        - Functions
+        - Payments
+      operationId: getPayment
+      summary: Get object for payment providers
+      description: |-
+        This endpoint will return all the allowed payment methods for a customer.
+
+      responses:
+        '401':
+          description: Authorization information is missing or invalid.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UnauthorizedResponse"
+        '400':
+          description: Bad request.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        '200':
+          description: Obtain an array of "payment providers" items from the database
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/PaymentGetResponse"
+                example:
+                  {
+                    "success": true,
+                    "data": [
+                      {
+                        "id": 1,
+                        "name": "Callpay",
+                        "active": true
+                      }
+                    ],
+                    "entries": 1,
+                    "total_count": null,
+                    "timestamp": 1723639902458
+                  }
+    parameters:
+      - $ref: "#/components/parameters/idAllOnlyParam"
 
 components:
   securitySchemes:
@@ -1093,6 +1378,37 @@ components:
           type: string
         message_code:
           type: string
+    PaymentResponse:
+      type: object
+      properties:
+        amount:
+          type: number
+        url:
+          type: string
+        intent_type_id:
+          type: number
+        success:
+          type: boolean
+    ConsentResponse:
+      type: object
+      properties:
+        id:
+          type: number
+        consent_number:
+          type: boolean
+        consent_email:
+          type: boolean
+        fcm_token:
+          type: string
+    PaymentGetResponse:
+      type: object
+      properties:
+        id:
+          type: number
+        name:
+          type: string
+        activate:
+          type: boolean
     CustomersResponse:
       type: object
       properties:
@@ -1107,6 +1423,10 @@ components:
             reserved_booking_limit:
               type: integer
               description: The total number of reserved bookings a user can have at once.
+            consent_email:
+              type: boolean
+            consent_number:
+              type: boolean
             blocked:
               type: boolean
               description: Prevents user from accessing the API.
@@ -1300,6 +1620,17 @@ components:
         id:
           value: 12
           summary: Search by specific primary key aka "id".
+        all:
+          value: '_all'
+          summary: Search by all accessible objects.
+    idAllOnlyParam:
+      in: path
+      name: id
+      required: true
+      schema:
+        oneOf:
+          - $ref: "#/components/schemas/selectAll"
+      examples:
         all:
           value: '_all'
           summary: Search by all accessible objects.
