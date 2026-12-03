@@ -305,6 +305,10 @@ paths:
       - $ref: "#/components/parameters/offsetParam"
       - $ref: "#/components/parameters/orderParam"
       - $ref: "#/components/parameters/countParam"
+      - $ref: "#/components/parameters/includeCountParam"
+      - $ref: "#/components/parameters/keysetParam"
+      - $ref: "#/components/parameters/cursorParam"
+      - $ref: "#/components/parameters/whereParam"
       - $ref: "#/components/parameters/others"
       - $ref: "#/components/parameters/smallerThanParam"
       - $ref: "#/components/parameters/greaterThanParam"
@@ -394,6 +398,10 @@ paths:
       - $ref: "#/components/parameters/offsetParam"
       - $ref: "#/components/parameters/orderParam"
       - $ref: "#/components/parameters/countParam"
+      - $ref: "#/components/parameters/includeCountParam"
+      - $ref: "#/components/parameters/keysetParam"
+      - $ref: "#/components/parameters/cursorParam"
+      - $ref: "#/components/parameters/whereParam"
       - $ref: "#/components/parameters/others"
       - $ref: "#/components/parameters/smallerThanParam"
       - $ref: "#/components/parameters/greaterThanParam"
@@ -660,6 +668,10 @@ paths:
       - $ref: "#/components/parameters/offsetParam"
       - $ref: "#/components/parameters/orderParam"
       - $ref: "#/components/parameters/countParam"
+      - $ref: "#/components/parameters/includeCountParam"
+      - $ref: "#/components/parameters/keysetParam"
+      - $ref: "#/components/parameters/cursorParam"
+      - $ref: "#/components/parameters/whereParam"
       - $ref: "#/components/parameters/others"
       - $ref: "#/components/parameters/smallerThanParam"
       - $ref: "#/components/parameters/greaterThanParam"
@@ -933,6 +945,10 @@ paths:
       - $ref: "#/components/parameters/offsetParam"
       - $ref: "#/components/parameters/orderParam"
       - $ref: "#/components/parameters/countParam"
+      - $ref: "#/components/parameters/includeCountParam"
+      - $ref: "#/components/parameters/keysetParam"
+      - $ref: "#/components/parameters/cursorParam"
+      - $ref: "#/components/parameters/whereParam"
       - $ref: "#/components/parameters/others"
       - $ref: "#/components/parameters/smallerThanParam"
       - $ref: "#/components/parameters/greaterThanParam"
@@ -1164,6 +1180,10 @@ paths:
       - $ref: "#/components/parameters/offsetParam"
       - $ref: "#/components/parameters/orderParam"
       - $ref: "#/components/parameters/countParam"
+      - $ref: "#/components/parameters/includeCountParam"
+      - $ref: "#/components/parameters/keysetParam"
+      - $ref: "#/components/parameters/cursorParam"
+      - $ref: "#/components/parameters/whereParam"
       - $ref: "#/components/parameters/others"
       - $ref: "#/components/parameters/smallerThanParam"
       - $ref: "#/components/parameters/greaterThanParam"
@@ -1479,6 +1499,10 @@ paths:
       - $ref: "#/components/parameters/offsetParam"
       - $ref: "#/components/parameters/orderParam"
       - $ref: "#/components/parameters/countParam"
+      - $ref: "#/components/parameters/includeCountParam"
+      - $ref: "#/components/parameters/keysetParam"
+      - $ref: "#/components/parameters/cursorParam"
+      - $ref: "#/components/parameters/whereParam"
       - $ref: "#/components/parameters/others"
       - $ref: "#/components/parameters/smallerThanParam"
       - $ref: "#/components/parameters/greaterThanParam"
@@ -1909,6 +1933,10 @@ paths:
       - $ref: "#/components/parameters/offsetParam"
       - $ref: "#/components/parameters/orderParam"
       - $ref: "#/components/parameters/countParam"
+      - $ref: "#/components/parameters/includeCountParam"
+      - $ref: "#/components/parameters/keysetParam"
+      - $ref: "#/components/parameters/cursorParam"
+      - $ref: "#/components/parameters/whereParam"
       - $ref: "#/components/parameters/others"
       - $ref: "#/components/parameters/smallerThanParam"
       - $ref: "#/components/parameters/greaterThanParam"
@@ -2182,6 +2210,10 @@ paths:
       - $ref: "#/components/parameters/offsetParam"
       - $ref: "#/components/parameters/orderParam"
       - $ref: "#/components/parameters/countParam"
+      - $ref: "#/components/parameters/includeCountParam"
+      - $ref: "#/components/parameters/keysetParam"
+      - $ref: "#/components/parameters/cursorParam"
+      - $ref: "#/components/parameters/whereParam"
       - $ref: "#/components/parameters/others"
       - $ref: "#/components/parameters/smallerThanParam"
       - $ref: "#/components/parameters/greaterThanParam"
@@ -2251,6 +2283,10 @@ paths:
       - $ref: "#/components/parameters/offsetParam"
       - $ref: "#/components/parameters/orderParam"
       - $ref: "#/components/parameters/countParam"
+      - $ref: "#/components/parameters/includeCountParam"
+      - $ref: "#/components/parameters/keysetParam"
+      - $ref: "#/components/parameters/cursorParam"
+      - $ref: "#/components/parameters/whereParam"
       - $ref: "#/components/parameters/others"
       - $ref: "#/components/parameters/reports_export"
 
@@ -2953,7 +2989,8 @@ components:
       required: false
       schema:
         type: integer
-        minimum: 0
+        minimum: 1
+        maximum: 2000
       example: 3
 
     orderParam:
@@ -3103,6 +3140,69 @@ components:
       schema:
         type: boolean
       example: true
+
+    includeCountParam:
+      in: query
+      name: include_count
+      required: false
+      description: Set to false to skip the pagination total count. When omitted, legacy offset page 0 requests still include it.
+      schema:
+        type: boolean
+      example: false
+
+    keysetParam:
+      in: query
+      name: keyset
+      required: false
+      description: Enables indexed keyset pagination and has_more metadata. Requires limit and deterministic ordering; non-unique sorts need a tie-breaker.
+      schema:
+        type: boolean
+      example: true
+
+    cursorParam:
+      in: query
+      name: cursor
+      required: false
+      description: Keyset cursor. Use a tie-breaker for non-unique sort fields; cursor fields must match the leading order_by entries.
+      style: deepObject
+      explode: true
+      schema:
+        type: object
+        required:
+          - field
+          - value
+          - direction
+        properties:
+          field:
+            type: string
+            pattern: ^[A-Za-z_][A-Za-z0-9_$]*(\.[A-Za-z_][A-Za-z0-9_$]*)*$
+          value:
+            anyOf:
+              - type: string
+              - type: number
+              - type: boolean
+          direction:
+            type: string
+            enum: [asc, desc]
+          tie_breaker_field:
+            type: string
+            pattern: ^[A-Za-z_][A-Za-z0-9_$]*(\.[A-Za-z_][A-Za-z0-9_$]*)*$
+          tie_breaker_value:
+            anyOf:
+              - type: string
+              - type: number
+              - type: boolean
+
+    whereParam:
+      in: query
+      name: where
+      required: false
+      description: Structured, parameterized filters using bracket notation, for example where[users.id][eq]=253.
+      style: deepObject
+      explode: true
+      schema:
+        type: object
+        additionalProperties: true
 
     reports_export:
       in: query

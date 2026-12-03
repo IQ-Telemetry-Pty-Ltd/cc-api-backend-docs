@@ -33,7 +33,9 @@ tags:
     description: Endpoints that perform functions relating to the database.
 
   - name: Token
-    description: Endpoints that allow you to authenticate with the API.
+    description: Backwards-compatible non-browser token authentication endpoints.
+  - name: Session
+    description: Secure cookie-based browser authentication and session lifecycle endpoints.
   - name: Users
     description: Endpoints that allow you to control Payway users.
   - name: Users Access
@@ -56,6 +58,8 @@ tags:
     description: Endpoints that relate to connectivity history.
   - name: Transactions
     description: Endpoints that relate to transactions / payments.
+  - name: Vending
+    description: Endpoints that relate to vending kiosks, inventory, vends and alerts.
   - name: Refunds
     description: Endpoints that relate to refunds for transactions / payments.
   - name: Device Activity Audit
@@ -122,6 +126,8 @@ tags:
     description: Endpoints that relate to utility reports.
   - name: Imports
     description: Endpoints that allow for CSV data imports.
+  - name: Users Exports
+    description: Endpoints that relate to user exports.
 
 
 x-tagGroups:
@@ -232,14 +238,13 @@ paths:
       tags:
         - Functions
         - Token
-      summary: Obtain x-user-token for auth
+        - Session
+      summary: Create a secure browser session
       description: |-
-        This endpoint is used to retrieve an authentication token that is used to identify a Payway user.
-        We call this token the "x-user-token", a randomly generated string representing a user. 
-        This token does not expire after a set time period. On every successful authentication a new token is generated, expiring the old one.
+        Authenticates the user. Requests from an approved browser Origin create an expiring server-side
+        session whose credential is returned only as an HttpOnly cookie. Legacy non-browser requests retain
+        the original x-user-token response and are not subject to cookie-session expiry.
         This end-point handles both Firebase (Email and Password) and Google Login methods. 
-        
-        **It is important you store this session token in a secure way as tokens do not expire.**
         
         Returned with the user object, the users access and roles are accessible as well.
         Please reference the API documentation for access and role logic.
@@ -272,6 +277,18 @@ paths:
                   enum: [ "firebase", "google", "proxy" ]
               required: [ "client_email", "client_secret", "authority" ]
       responses:
+        '403':
+          description: Browser Origin or CSRF validation failed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        '503':
+          description: The shared session store is unavailable for a browser login.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         '401':
           description: Authorization information is missing or invalid.
           content:
@@ -285,16 +302,21 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
         '200':
-          description: Returns authenticated users object
+          description: |-
+            Returns the authenticated user, access, roles, preferences, and support information.
+            Approved browser requests also set the secure session cookie and omit credentials from the body.
+            Legacy non-browser requests include `data.user[].token` for use as `x-user-token`.
+          headers:
+            Set-Cookie:
+              description: Present for approved browser-origin login; contains the HttpOnly session cookie.
+              schema:
+                type: string
+                example: __Host-payway_session=opaque-value; Max-Age=28800; Path=/; HttpOnly; Secure; SameSite=Lax
           content:
             application/json:
               schema:
-                type: array
-                items:
-                  - $ref: "#/components/schemas/AuthenticationResponse"
-                  - $ref: "#/components/schemas/UsersAccessResponse"
-                  - $ref: "#/components/schemas/RolesResponse"
-                  - $ref: "#/components/schemas/PreferencesResponse"
+                allOf:
+                  - $ref: "#/components/schemas/AuthenticationEnvelope"
                 example:
                   {
                     "success": true,
@@ -302,7 +324,6 @@ paths:
                       "user": [
                         {
                           "id": 1,
-                          "token": "7ecc242c-c40d-4fd1-ba02-62220b4t8c6b",
                           "contact_number": "+27834567123",
                           "currency": "R",
                           "delimiter": ";",
@@ -353,10 +374,78 @@ paths:
                           reseller_logo: "logo.png",
                           organisation_logo: "logo.png"
                         }
-                      ]
+                      ],
+                      "support": {
+                        "contact_number": "+27821234567",
+                        "support_contact_number": "+27827654321",
+                        "support_email": "support@reseller.com",
+                        "support_website": "pay-way.co.za"
+                      }
                     },
                     "timestamp": 1725523937144
                   }
+
+  '/authentication/session':
+    get:
+      security:
+        - cookieSession: [ ]
+      tags: [ Functions, Session ]
+      summary: Get the current authenticated session
+      description: |-
+        Authenticates exclusively with `__Host-payway_session` and returns safe current-user information.
+        `x-user-token` cannot be used for this endpoint. Cookie values, session identifiers, Payway/Firebase tokens,
+        and refresh tokens are never returned in the response body.
+      operationId: authenticationSession
+      responses:
+        '200':
+          description: Safe current user, role, profile, and access information.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthenticationEnvelope"
+        '401':
+          description: Session is missing, expired, revoked, or invalid.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UnauthorizedResponse"
+
+  '/authentication/logout':
+    post:
+      security:
+        - cookieSession: [ ]
+        - { }
+      tags: [ Functions, Session ]
+      summary: Revoke and clear the current browser session
+      description: |-
+        Idempotently revokes the server-side session and clears the host-only session cookie. When a cookie is
+        supplied, an approved Origin and same-site Fetch Metadata value are required.
+      operationId: authenticationLogout
+      responses:
+        '200':
+          description: Logout is complete (also returned when already logged out).
+          headers:
+            Set-Cookie:
+              description: Clears the session cookie using matching attributes.
+              schema:
+                type: string
+                example: __Host-payway_session=; Path=/; Expires=Thu, 01 Jan 1970 00:00:00 GMT; HttpOnly; Secure; SameSite=Lax
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MessageResponse"
+        '403':
+          description: Cookie-authenticated logout failed Origin or CSRF validation.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        '503':
+          description: The shared session store could not confirm revocation; retry logout.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
 
   '/authentication/reset-password':
     post:
@@ -418,6 +507,167 @@ paths:
                 }
 
 
+  '/authentication/confirm-password-reset':
+    post:
+      security:
+        - { }
+      tags:
+        - Functions
+        - Password Reset
+      summary: Confirm and complete password reset using Firebase action code
+      description: Verifies the Firebase reset action code (oob_code) and resets the password in Firebase and the local database.
+      operationId: confirmPasswordReset
+      requestBody:
+        required: true
+        content:
+          'application/json':
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                oob_code:
+                  type: string
+                  description: The Firebase action code (oob_code) from the password reset link.
+                  minLength: 1
+                new_password:
+                  type: string
+                  description: The new password to set.
+                  minLength: 6
+              required: [ "oob_code", "new_password" ]
+      responses:
+        '200':
+          description: Password reset completed successfully.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PasswordResetResponse"
+              example:
+                {
+                  "success": true,
+                  "data": "Password has been reset successfully.",
+                  "timestamp": 1723108298846
+                }
+        '400':
+          description: Bad request, invalid, or expired reset code.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  '/authentication/confirm-email-verification':
+    post:
+      security:
+        - { }
+      tags:
+        - Functions
+        - Email Verification
+      summary: Confirm and apply email verification using Firebase action code
+      description: Verifies the Firebase action code (oob_code), marks the email as verified in Firebase, and updates the local database.
+      operationId: confirmEmailVerification
+      requestBody:
+        required: true
+        content:
+          'application/json':
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                oob_code:
+                  type: string
+                  description: The Firebase action code (oob_code) from the email verification link.
+                  minLength: 1
+              required: [ "oob_code" ]
+      responses:
+        '200':
+          description: Email verified successfully.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    type: string
+                    example: Email has been verified successfully.
+        '400':
+          description: Bad request, invalid, or expired verification code.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+
+  '/authentication/new-password':
+    post:
+      security:
+        - { }
+      tags:
+        - Functions
+        - Password Reset
+      summary: Reset password when current password is known
+      description: |-
+        This endpoint is used to reset a user's password when they already know their current password.
+        It authenticates the user using their current email and password, then updates the password to the new password.
+        It also updates the local database to clear the password_reset flag.
+      operationId: newPassword
+      requestBody:
+        required: true
+        content:
+          'application/json':
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                client_email:
+                  type: string
+                  pattern: '^[a-zA-Z0-9_.+-]+@[a-zA-Z0-9-]+\.[a-zA-Z0-9-.]+$'
+                  example: 'test@iqt.co.za'
+                  description: Email of the user account.
+                  minLength: 1
+                  maxLength: 320
+                client_secret:
+                  type: string
+                  example: 'CurrentPassword123!'
+                  description: Current password of the user.
+                  maxLength: 100
+                new_secret:
+                  type: string
+                  example: 'NewPassword123!'
+                  description: New password to be set for the user.
+                  maxLength: 100
+                authority:
+                  type: string
+                  enum: [ "firebase" ]
+              required: [ "client_email", "client_secret", "new_secret", "authority" ]
+      responses:
+        '401':
+          description: Authorization information is missing or invalid.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UnauthorizedResponse"
+        '400':
+          description: Bad request.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        '200':
+          description: Returns status of password change attempt
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PasswordResetResponse"
+              example:
+                {
+                  "success": true,
+                  "data": "Password successfully updated.",
+                  "timestamp": 1723108298846
+                }
+
+
   '/access':
     post:
       tags:
@@ -459,6 +709,9 @@ paths:
                 module_fk:
                   type: number
                   minimum: 0
+                access_level:
+                  type: number
+                  minimum: 0
                 action:
                   type: string
                   enum: [ "read", "create", "delete", "update", "view" ]
@@ -497,6 +750,10 @@ paths:
                       "modules": {
                         "id": 20,
                         "name": "bookings"
+                      },
+                      "access_levels": {
+                        "id": 9,
+                        "name": "Minimal Access"
                       }
                     }
                   ],
@@ -546,6 +803,10 @@ paths:
                         "modules": {
                           "id": 20,
                           "name": "bookings"
+                        },
+                        "access_levels": {
+                          "id": 9,
+                          "name": "Minimal Access"
                         }
                       }
                     ],
@@ -584,6 +845,9 @@ paths:
                 module_fk:
                   type: number
                   minimum: 0
+                access_level:
+                  type: number
+                  minimum: 0
                 action:
                   type: string
       responses:
@@ -620,6 +884,10 @@ paths:
                       "modules": {
                         "id": 20,
                         "name": "bookings"
+                      },
+                      "access_levels": {
+                        "id": 9,
+                        "name": "Minimal Access"
                       }
                     }
                   ],
@@ -666,6 +934,9 @@ paths:
       - $ref: "#/components/parameters/offsetParam"
       - $ref: "#/components/parameters/orderParam"
       - $ref: "#/components/parameters/countParam"
+      - $ref: "#/components/parameters/includeCountParam"
+      - $ref: "#/components/parameters/keysetParam"
+      - $ref: "#/components/parameters/cursorParam"
       - $ref: "#/components/parameters/others"
       - $ref: "#/components/parameters/smallerThanParam"
       - $ref: "#/components/parameters/greaterThanParam"
@@ -1065,6 +1336,9 @@ paths:
       - $ref: "#/components/parameters/offsetParam"
       - $ref: "#/components/parameters/orderParam"
       - $ref: "#/components/parameters/countParam"
+      - $ref: "#/components/parameters/includeCountParam"
+      - $ref: "#/components/parameters/keysetParam"
+      - $ref: "#/components/parameters/cursorParam"
       - $ref: "#/components/parameters/others"
       - $ref: "#/components/parameters/smallerThanParam"
       - $ref: "#/components/parameters/greaterThanParam"
@@ -1095,10 +1369,8 @@ paths:
         If the password is not updated, the user will not be able to access any resources other than the endpoints required to update their
         password.  **On update of the password, be sure to reset the "password_reset" flag.** 
         
-        Every user that has been successfully authenticated will receive an "x-user-token".
-        This token is a randomly generated unique string that identifies a user account.
-        These tokens do not expire, but do get refreshed on a new successful authentication request. 
-        This means that only ONE active "session" can exist. e.g The user account can only be used on one device at a time.
+        Browser users receive an expiring HttpOnly session cookie. Its opaque value is not present in response bodies.
+        A successful login revokes the user's previous browser sessions.
         
         Super admin users have the highest access level. These accounts get access to all resources in the API. No matter
         the reseller or organisation. 
@@ -1607,6 +1879,9 @@ paths:
       - $ref: "#/components/parameters/offsetParam"
       - $ref: "#/components/parameters/orderParam"
       - $ref: "#/components/parameters/countParam"
+      - $ref: "#/components/parameters/includeCountParam"
+      - $ref: "#/components/parameters/keysetParam"
+      - $ref: "#/components/parameters/cursorParam"
       - $ref: "#/components/parameters/others"
       - $ref: "#/components/parameters/smallerThanParam"
       - $ref: "#/components/parameters/greaterThanParam"
@@ -1649,6 +1924,8 @@ paths:
                   - $ref: "#/components/schemas/UsersResponse"
                   - $ref: "#/components/schemas/UsersAccessResponse"
                   - $ref: "#/components/schemas/RolesResponse"
+                  - $ref: "#/components/schemas/PreferencesResponse"
+                  - $ref: "#/components/schemas/SupportResponse"
                 example:
                   {
                     "success": true,
@@ -1695,7 +1972,18 @@ paths:
                           "name": "Super Admin",
                           "access_level_id": 1
                         }
-                      ]
+                      ],
+                      "preferences": [
+                        {
+                          "reseller_logo": "logo.png",
+                          "organisation_logo": "logo.png"
+                        }
+                      ],
+                      "support": {
+                        "contact_number": "+27821234567",
+                        "support_contact_number": "+27827654321",
+                        "support_email": "support@reseller.com"
+                      }
                     },
                     "total_count": null,
                     "timestamp": 1726038406541
@@ -2003,6 +2291,9 @@ paths:
       - $ref: "#/components/parameters/offsetParam"
       - $ref: "#/components/parameters/orderParam"
       - $ref: "#/components/parameters/countParam"
+      - $ref: "#/components/parameters/includeCountParam"
+      - $ref: "#/components/parameters/keysetParam"
+      - $ref: "#/components/parameters/cursorParam"
       - $ref: "#/components/parameters/others"
       - $ref: "#/components/parameters/smallerThanParam"
       - $ref: "#/components/parameters/greaterThanParam"
@@ -2287,6 +2578,9 @@ paths:
       - $ref: "#/components/parameters/offsetParam"
       - $ref: "#/components/parameters/orderParam"
       - $ref: "#/components/parameters/countParam"
+      - $ref: "#/components/parameters/includeCountParam"
+      - $ref: "#/components/parameters/keysetParam"
+      - $ref: "#/components/parameters/cursorParam"
       - $ref: "#/components/parameters/others"
       - $ref: "#/components/parameters/smallerThanParam"
       - $ref: "#/components/parameters/greaterThanParam"
@@ -2350,6 +2644,9 @@ paths:
       - $ref: "#/components/parameters/offsetParam"
       - $ref: "#/components/parameters/orderParam"
       - $ref: "#/components/parameters/countParam"
+      - $ref: "#/components/parameters/includeCountParam"
+      - $ref: "#/components/parameters/keysetParam"
+      - $ref: "#/components/parameters/cursorParam"
       - $ref: "#/components/parameters/others"
       - $ref: "#/components/parameters/smallerThanParam"
       - $ref: "#/components/parameters/greaterThanParam"
@@ -3027,6 +3324,9 @@ paths:
       - $ref: "#/components/parameters/offsetParam"
       - $ref: "#/components/parameters/orderParam"
       - $ref: "#/components/parameters/countParam"
+      - $ref: "#/components/parameters/includeCountParam"
+      - $ref: "#/components/parameters/keysetParam"
+      - $ref: "#/components/parameters/cursorParam"
       - $ref: "#/components/parameters/others"
       - $ref: "#/components/parameters/smallerThanParam"
       - $ref: "#/components/parameters/greaterThanParam"
@@ -3310,6 +3610,12 @@ paths:
                   minLength: 1
                   pattern: '^[a-zA-Z0-9_.+-]+@[a-zA-Z0-9-]+\.[a-zA-Z0-9-.]+$'
                   description: The email used in templates for email support
+                support_website:
+                  type: string
+                  example: 'pay-way.co.za'
+                  maxLength: 500
+                  minLength: 0
+                  description: The url used in templates for support
                 active:
                   type: boolean
               required: [ "name", "address", "contact_number", "contact_person", "lat_lng", "support_contact_number", "support_email", "active" ]
@@ -3348,6 +3654,7 @@ paths:
                         "logo_url": "https://google.com",
                         "support_contact_number": "+2712795494",
                         "support_email": "joe@support.com",
+                        "support_website": "pay-way.co.za",
                         "active": true
                       }
                     ],
@@ -3400,6 +3707,7 @@ paths:
                         "logo_url": "https://google.com",
                         "support_contact_number": "+2712795494",
                         "support_email": "joe@support.com",
+                        "support_website": "pay-way.co.za",
                         "active": true
                       }
                     ],
@@ -3465,6 +3773,12 @@ paths:
                   minLength: 1
                   pattern: '^[a-zA-Z0-9_.+-]+@[a-zA-Z0-9-]+\.[a-zA-Z0-9-.]+$'
                   description: The email used in templates for email support
+                support_website:
+                  type: string
+                  example: 'pay-way.co.za'
+                  maxLength: 500
+                  minLength: 0
+                  description: The url used in templates for support
                 logo_url:
                   type: string
                   example: 'https://google.com/image.png'
@@ -3506,6 +3820,7 @@ paths:
                         "logo_url": "https://google.com",
                         "support_contact_number": "+2712795494",
                         "support_email": "joe@support.com",
+                        "support_website": "pay-way.co.za",
                         "active": true
                       }
                     ],
@@ -3554,6 +3869,9 @@ paths:
       - $ref: "#/components/parameters/offsetParam"
       - $ref: "#/components/parameters/orderParam"
       - $ref: "#/components/parameters/countParam"
+      - $ref: "#/components/parameters/includeCountParam"
+      - $ref: "#/components/parameters/keysetParam"
+      - $ref: "#/components/parameters/cursorParam"
       - $ref: "#/components/parameters/others"
       - $ref: "#/components/parameters/smallerThanParam"
       - $ref: "#/components/parameters/greaterThanParam"
@@ -3576,6 +3894,8 @@ paths:
           multipart/form-data:
             schema:
               type: object
+              required:
+                - image
               properties:
                 image:
                   type: string
@@ -4044,6 +4364,9 @@ paths:
       - $ref: "#/components/parameters/offsetParam"
       - $ref: "#/components/parameters/orderParam"
       - $ref: "#/components/parameters/countParam"
+      - $ref: "#/components/parameters/includeCountParam"
+      - $ref: "#/components/parameters/keysetParam"
+      - $ref: "#/components/parameters/cursorParam"
       - $ref: "#/components/parameters/others"
       - $ref: "#/components/parameters/smallerThanParam"
       - $ref: "#/components/parameters/greaterThanParam"
@@ -4066,6 +4389,8 @@ paths:
           multipart/form-data:
             schema:
               type: object
+              required:
+                - image
               properties:
                 image:
                   type: string
@@ -4358,6 +4683,9 @@ paths:
       - $ref: "#/components/parameters/offsetParam"
       - $ref: "#/components/parameters/orderParam"
       - $ref: "#/components/parameters/countParam"
+      - $ref: "#/components/parameters/includeCountParam"
+      - $ref: "#/components/parameters/keysetParam"
+      - $ref: "#/components/parameters/cursorParam"
       - $ref: "#/components/parameters/others"
       - $ref: "#/components/parameters/smallerThanParam"
       - $ref: "#/components/parameters/greaterThanParam"
@@ -4741,6 +5069,9 @@ paths:
       - $ref: "#/components/parameters/offsetParam"
       - $ref: "#/components/parameters/orderParam"
       - $ref: "#/components/parameters/countParam"
+      - $ref: "#/components/parameters/includeCountParam"
+      - $ref: "#/components/parameters/keysetParam"
+      - $ref: "#/components/parameters/cursorParam"
       - $ref: "#/components/parameters/others"
       - $ref: "#/components/parameters/smallerThanParam"
       - $ref: "#/components/parameters/greaterThanParam"
@@ -5100,6 +5431,9 @@ paths:
       - $ref: "#/components/parameters/offsetParam"
       - $ref: "#/components/parameters/orderParam"
       - $ref: "#/components/parameters/countParam"
+      - $ref: "#/components/parameters/includeCountParam"
+      - $ref: "#/components/parameters/keysetParam"
+      - $ref: "#/components/parameters/cursorParam"
       - $ref: "#/components/parameters/others"
       - $ref: "#/components/parameters/smallerThanParam"
       - $ref: "#/components/parameters/greaterThanParam"
@@ -5727,6 +6061,9 @@ paths:
       - $ref: "#/components/parameters/offsetParam"
       - $ref: "#/components/parameters/orderParam"
       - $ref: "#/components/parameters/countParam"
+      - $ref: "#/components/parameters/includeCountParam"
+      - $ref: "#/components/parameters/keysetParam"
+      - $ref: "#/components/parameters/cursorParam"
       - $ref: "#/components/parameters/others"
       - $ref: "#/components/parameters/smallerThanParam"
       - $ref: "#/components/parameters/greaterThanParam"
@@ -6328,6 +6665,9 @@ paths:
       - $ref: "#/components/parameters/offsetParam"
       - $ref: "#/components/parameters/orderParam"
       - $ref: "#/components/parameters/countParam"
+      - $ref: "#/components/parameters/includeCountParam"
+      - $ref: "#/components/parameters/keysetParam"
+      - $ref: "#/components/parameters/cursorParam"
       - $ref: "#/components/parameters/others"
       - $ref: "#/components/parameters/smallerThanParam"
       - $ref: "#/components/parameters/greaterThanParam"
@@ -6406,7 +6746,7 @@ paths:
                   description: Integer Value to divide the incoming paid value by.
                 software_version:
                   type: string
-                  maxLength: 10
+                  maxLength: 20
                 mdb_online:
                   type: boolean
                 bluetooth_connected:
@@ -6427,7 +6767,7 @@ paths:
                   type: integer
                 active:
                   type: boolean
-              required: [ "name", "uid", "serial_number", "pos_type_id", "asset_state_id", "host_hardware_id", "active" ]
+              required: [ "name", "uid", "serial_number", "pos_type_id", "asset_state_id", "host_hardware_id", "imsi", "active" ]
       responses:
         '401':
           description: Authorization information is missing or invalid.
@@ -6700,7 +7040,7 @@ paths:
                   example: 'WM019-097123253'
                 software_version:
                   type: string
-                  maxLength: 10
+                  maxLength: 20
                 mdb_online:
                   type: boolean
                 bluetooth_connected:
@@ -6861,6 +7201,9 @@ paths:
       - $ref: "#/components/parameters/offsetParam"
       - $ref: "#/components/parameters/orderParam"
       - $ref: "#/components/parameters/countParam"
+      - $ref: "#/components/parameters/includeCountParam"
+      - $ref: "#/components/parameters/keysetParam"
+      - $ref: "#/components/parameters/cursorParam"
       - $ref: "#/components/parameters/others"
       - $ref: "#/components/parameters/smallerThanParam"
       - $ref: "#/components/parameters/greaterThanParam"
@@ -7232,6 +7575,9 @@ paths:
       - $ref: "#/components/parameters/offsetParam"
       - $ref: "#/components/parameters/orderParam"
       - $ref: "#/components/parameters/countParam"
+      - $ref: "#/components/parameters/includeCountParam"
+      - $ref: "#/components/parameters/keysetParam"
+      - $ref: "#/components/parameters/cursorParam"
       - $ref: "#/components/parameters/others"
       - $ref: "#/components/parameters/smallerThanParam"
       - $ref: "#/components/parameters/greaterThanParam"
@@ -7299,6 +7645,9 @@ paths:
       - $ref: "#/components/parameters/offsetParam"
       - $ref: "#/components/parameters/orderParam"
       - $ref: "#/components/parameters/countParam"
+      - $ref: "#/components/parameters/includeCountParam"
+      - $ref: "#/components/parameters/keysetParam"
+      - $ref: "#/components/parameters/cursorParam"
       - $ref: "#/components/parameters/others"
       - $ref: "#/components/parameters/smallerThanParam"
       - $ref: "#/components/parameters/greaterThanParam"
@@ -7365,6 +7714,9 @@ paths:
       - $ref: "#/components/parameters/offsetParam"
       - $ref: "#/components/parameters/orderParam"
       - $ref: "#/components/parameters/countParam"
+      - $ref: "#/components/parameters/includeCountParam"
+      - $ref: "#/components/parameters/keysetParam"
+      - $ref: "#/components/parameters/cursorParam"
       - $ref: "#/components/parameters/others"
       - $ref: "#/components/parameters/smallerThanParam"
       - $ref: "#/components/parameters/greaterThanParam"
@@ -7434,6 +7786,9 @@ paths:
       - $ref: "#/components/parameters/offsetParam"
       - $ref: "#/components/parameters/orderParam"
       - $ref: "#/components/parameters/countParam"
+      - $ref: "#/components/parameters/includeCountParam"
+      - $ref: "#/components/parameters/keysetParam"
+      - $ref: "#/components/parameters/cursorParam"
       - $ref: "#/components/parameters/others"
       - $ref: "#/components/parameters/smallerThanParam"
       - $ref: "#/components/parameters/greaterThanParam"
@@ -7668,6 +8023,9 @@ paths:
       - $ref: "#/components/parameters/offsetParam"
       - $ref: "#/components/parameters/orderParam"
       - $ref: "#/components/parameters/countParam"
+      - $ref: "#/components/parameters/includeCountParam"
+      - $ref: "#/components/parameters/keysetParam"
+      - $ref: "#/components/parameters/cursorParam"
       - $ref: "#/components/parameters/others"
       - $ref: "#/components/parameters/smallerThanParam"
       - $ref: "#/components/parameters/greaterThanParam"
@@ -7889,6 +8247,9 @@ paths:
       - $ref: "#/components/parameters/offsetParam"
       - $ref: "#/components/parameters/orderParam"
       - $ref: "#/components/parameters/countParam"
+      - $ref: "#/components/parameters/includeCountParam"
+      - $ref: "#/components/parameters/keysetParam"
+      - $ref: "#/components/parameters/cursorParam"
       - $ref: "#/components/parameters/others"
       - $ref: "#/components/parameters/smallerThanParam"
       - $ref: "#/components/parameters/greaterThanParam"
@@ -8197,6 +8558,9 @@ paths:
       - $ref: "#/components/parameters/offsetParam"
       - $ref: "#/components/parameters/orderParam"
       - $ref: "#/components/parameters/countParam"
+      - $ref: "#/components/parameters/includeCountParam"
+      - $ref: "#/components/parameters/keysetParam"
+      - $ref: "#/components/parameters/cursorParam"
       - $ref: "#/components/parameters/others"
       - $ref: "#/components/parameters/smallerThanParam"
       - $ref: "#/components/parameters/greaterThanParam"
@@ -8419,6 +8783,9 @@ paths:
       - $ref: "#/components/parameters/offsetParam"
       - $ref: "#/components/parameters/orderParam"
       - $ref: "#/components/parameters/countParam"
+      - $ref: "#/components/parameters/includeCountParam"
+      - $ref: "#/components/parameters/keysetParam"
+      - $ref: "#/components/parameters/cursorParam"
       - $ref: "#/components/parameters/others"
       - $ref: "#/components/parameters/smallerThanParam"
       - $ref: "#/components/parameters/greaterThanParam"
@@ -8594,6 +8961,9 @@ paths:
       - $ref: "#/components/parameters/offsetParam"
       - $ref: "#/components/parameters/orderParam"
       - $ref: "#/components/parameters/countParam"
+      - $ref: "#/components/parameters/includeCountParam"
+      - $ref: "#/components/parameters/keysetParam"
+      - $ref: "#/components/parameters/cursorParam"
       - $ref: "#/components/parameters/others"
       - $ref: "#/components/parameters/smallerThanParam"
       - $ref: "#/components/parameters/greaterThanParam"
@@ -8802,6 +9172,9 @@ paths:
         - $ref: "#/components/parameters/offsetParam"
         - $ref: "#/components/parameters/orderParam"
         - $ref: "#/components/parameters/countParam"
+        - $ref: "#/components/parameters/includeCountParam"
+        - $ref: "#/components/parameters/keysetParam"
+        - $ref: "#/components/parameters/cursorParam"
         - $ref: "#/components/parameters/others"
 
   '/connectivity_history/kiosks/{id}':
@@ -9006,6 +9379,9 @@ paths:
         - $ref: "#/components/parameters/offsetParam"
         - $ref: "#/components/parameters/orderParam"
         - $ref: "#/components/parameters/countParam"
+        - $ref: "#/components/parameters/includeCountParam"
+        - $ref: "#/components/parameters/keysetParam"
+        - $ref: "#/components/parameters/cursorParam"
         - $ref: "#/components/parameters/others"
 
   '/companies_providers':
@@ -9330,11 +9706,2162 @@ paths:
       - $ref: "#/components/parameters/offsetParam"
       - $ref: "#/components/parameters/orderParam"
       - $ref: "#/components/parameters/countParam"
+      - $ref: "#/components/parameters/includeCountParam"
+      - $ref: "#/components/parameters/keysetParam"
+      - $ref: "#/components/parameters/cursorParam"
       - $ref: "#/components/parameters/others"
       - $ref: "#/components/parameters/smallerThanParam"
       - $ref: "#/components/parameters/greaterThanParam"
       - $ref: "#/components/parameters/smallerThanEqualParam"
       - $ref: "#/components/parameters/greaterThanEqualParam"
+
+  '/vending/categories':
+    post:
+      tags:
+        - Data
+        - Vending
+      summary: Create a vending category
+      operationId: createVendingCategories
+      x-tag-permissions:
+        - organisations
+      requestBody:
+        required: true
+        content:
+          'application/json':
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                organisation_id:
+                  type: integer
+                  format: int32
+                  minimum: 1
+                parent_id:
+                  type: integer
+                  format: int64
+                  minimum: 1
+                  maximum: 9007199254740991
+                  nullable: true
+                name:
+                  type: string
+                  minLength: 1
+                  maxLength: 200
+                description:
+                  type: string
+                  nullable: true
+              required: [ organisation_id, name ]
+      responses:
+        '401':
+          description: Authorization information is missing or invalid.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UnauthorizedResponse"
+        '400':
+          description: Bad request.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        '200':
+          description: Returns the new category.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ success, data, total_count, timestamp ]
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/VendingCategoriesResponse"
+                  entries:
+                    type: integer
+                  total_count:
+                    type: integer
+                    nullable: true
+                  timestamp:
+                    type: integer
+                example:
+                  {
+                    "success": true,
+                    "data": [
+                      {
+                        "id": 7,
+                        "organisation_id": 1,
+                        "name": "Drinks",
+                        "parent_id": null,
+                        "description": null,
+                        "active": true
+                      }
+                    ],
+                    "entries": 1,
+                    "total_count": null,
+                    "timestamp": 1795512600000
+                  }
+
+  '/vending/categories/{id}':
+    get:
+      tags:
+        - Data
+        - Vending
+      operationId: getVendingCategories
+      x-tag-permissions:
+        - organisations
+      summary: Get vending categories
+      description: |-
+        Use a category ID to get one category or _all to list accessible categories.
+      responses:
+        '401':
+          description: Authorization information is missing or invalid.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UnauthorizedResponse"
+        '400':
+          description: Bad request.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        '200':
+          description: Returns matching categories.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ success, data, total_count, timestamp ]
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/VendingCategoriesResponse"
+                  entries:
+                    type: integer
+                  total_count:
+                    type: integer
+                    nullable: true
+                  timestamp:
+                    type: integer
+                example:
+                  {
+                    "success": true,
+                    "data": [
+                      {
+                        "id": 7,
+                        "organisation_id": 1,
+                        "name": "Drinks",
+                        "parent_id": null,
+                        "description": null,
+                        "active": true
+                      }
+                    ],
+                    "entries": 1,
+                    "total_count": null,
+                    "timestamp": 1795512600000
+                  }
+      parameters:
+        - $ref: "#/components/parameters/idParam"
+    put:
+      tags:
+        - Data
+        - Vending
+      summary: Update a vending category
+      operationId: updateVendingCategories
+      x-tag-permissions:
+        - organisations
+      requestBody:
+        required: true
+        content:
+          'application/json':
+            schema:
+              type: object
+              additionalProperties: false
+              minProperties: 1
+              properties:
+                parent_id:
+                  type: integer
+                  format: int64
+                  minimum: 1
+                  maximum: 9007199254740991
+                  nullable: true
+                name:
+                  type: string
+                  minLength: 1
+                  maxLength: 200
+                description:
+                  type: string
+                  nullable: true
+                active:
+                  type: boolean
+      responses:
+        '401':
+          description: Authorization information is missing or invalid.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UnauthorizedResponse"
+        '400':
+          description: Bad request.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        '200':
+          description: Returns the updated category.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ success, data, total_count, timestamp ]
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/VendingCategoriesResponse"
+                  entries:
+                    type: integer
+                  total_count:
+                    type: integer
+                    nullable: true
+                  timestamp:
+                    type: integer
+                example:
+                  {
+                    "success": true,
+                    "data": [
+                      {
+                        "id": 7,
+                        "organisation_id": 1,
+                        "name": "Drinks",
+                        "parent_id": null,
+                        "description": null,
+                        "active": true
+                      }
+                    ],
+                    "entries": 1,
+                    "total_count": null,
+                    "timestamp": 1795512600000
+                  }
+      parameters:
+        - $ref: "#/components/parameters/idSingleParam"
+
+  '/vending/products':
+    post:
+      tags:
+        - Data
+        - Vending
+      summary: Create a vending product
+      operationId: createVendingProducts
+      x-tag-permissions:
+        - organisations
+      requestBody:
+        required: true
+        content:
+          'application/json':
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                organisation_id:
+                  type: integer
+                  format: int32
+                  minimum: 1
+                category_id:
+                  type: integer
+                  format: int64
+                  minimum: 1
+                  maximum: 9007199254740991
+                  nullable: true
+                sku:
+                  type: string
+                  minLength: 1
+                  maxLength: 120
+                barcode:
+                  type: string
+                  nullable: true
+                  maxLength: 120
+                brand:
+                  type: string
+                  nullable: true
+                  maxLength: 200
+                attributes:
+                  type: object
+                  additionalProperties: true
+                name:
+                  type: string
+                  minLength: 1
+                  maxLength: 300
+                description:
+                  type: string
+                  nullable: true
+                package_size:
+                  type: number
+                  nullable: true
+                  minimum: 0
+                  not:
+                    enum: [ 0 ]
+                unit_of_measure:
+                  type: string
+                  nullable: true
+                  maxLength: 40
+                unit_cost:
+                  type: number
+                  nullable: true
+                  minimum: 0
+                cost_currency_code:
+                  type: string
+                  nullable: true
+                  pattern: ^[A-Z]{3}$
+              required: [ organisation_id, sku, name ]
+      responses:
+        '401':
+          description: Authorization information is missing or invalid.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UnauthorizedResponse"
+        '400':
+          description: Bad request.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        '200':
+          description: Returns the new product.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ success, data, total_count, timestamp ]
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/VendingProductsResponse"
+                  entries:
+                    type: integer
+                  total_count:
+                    type: integer
+                    nullable: true
+                  timestamp:
+                    type: integer
+                example:
+                  {
+                    "success": true,
+                    "data": [
+                      {
+                        "id": 12,
+                        "organisation_id": 1,
+                        "category_id": 7,
+                        "sku": "SODA-330",
+                        "name": "Soda",
+                        "unit_cost": "6.000000",
+                        "cost_currency_code": "ZAR",
+                        "image_url": null,
+                        "active": true
+                      }
+                    ],
+                    "entries": 1,
+                    "total_count": null,
+                    "timestamp": 1795512600000
+                  }
+
+  '/vending/products/{id}':
+    get:
+      tags:
+        - Data
+        - Vending
+      operationId: getVendingProducts
+      x-tag-permissions:
+        - organisations
+      summary: Get vending products
+      description: |-
+        Use a product ID to get one product or _all to list accessible products. The default limit is 200.
+      responses:
+        '401':
+          description: Authorization information is missing or invalid.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UnauthorizedResponse"
+        '400':
+          description: Bad request.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        '200':
+          description: Returns matching products.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ success, data, total_count, timestamp ]
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/VendingProductsResponse"
+                  entries:
+                    type: integer
+                  total_count:
+                    type: integer
+                    nullable: true
+                  timestamp:
+                    type: integer
+                example:
+                  {
+                    "success": true,
+                    "data": [
+                      {
+                        "id": 12,
+                        "organisation_id": 1,
+                        "category_id": 7,
+                        "sku": "SODA-330",
+                        "name": "Soda",
+                        "unit_cost": "6.000000",
+                        "cost_currency_code": "ZAR",
+                        "image_url": null,
+                        "active": true
+                      }
+                    ],
+                    "entries": 1,
+                    "total_count": null,
+                    "timestamp": 1795512600000
+                  }
+      parameters:
+        - $ref: "#/components/parameters/idParam"
+        - $ref: "#/components/parameters/limitParam"
+        - $ref: "#/components/parameters/offsetParam"
+        - in: query
+          name: active
+          schema:
+            type: boolean
+          example: true
+        - $ref: "#/components/parameters/whereParam"
+    put:
+      tags:
+        - Data
+        - Vending
+      summary: Update a vending product
+      operationId: updateVendingProducts
+      x-tag-permissions:
+        - organisations
+      requestBody:
+        required: true
+        content:
+          'application/json':
+            schema:
+              type: object
+              additionalProperties: false
+              minProperties: 1
+              properties:
+                category_id:
+                  type: integer
+                  format: int64
+                  minimum: 1
+                  maximum: 9007199254740991
+                  nullable: true
+                barcode:
+                  type: string
+                  nullable: true
+                  maxLength: 120
+                brand:
+                  type: string
+                  nullable: true
+                  maxLength: 200
+                attributes:
+                  type: object
+                  additionalProperties: true
+                active:
+                  type: boolean
+                name:
+                  type: string
+                  minLength: 1
+                  maxLength: 300
+                description:
+                  type: string
+                  nullable: true
+                package_size:
+                  type: number
+                  nullable: true
+                  minimum: 0
+                  not:
+                    enum: [ 0 ]
+                unit_of_measure:
+                  type: string
+                  nullable: true
+                  maxLength: 40
+                unit_cost:
+                  type: number
+                  nullable: true
+                  minimum: 0
+                cost_currency_code:
+                  type: string
+                  nullable: true
+                  pattern: ^[A-Z]{3}$
+      responses:
+        '401':
+          description: Authorization information is missing or invalid.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UnauthorizedResponse"
+        '400':
+          description: Bad request.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        '200':
+          description: Returns the updated product.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ success, data, total_count, timestamp ]
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/VendingProductsResponse"
+                  entries:
+                    type: integer
+                  total_count:
+                    type: integer
+                    nullable: true
+                  timestamp:
+                    type: integer
+                example:
+                  {
+                    "success": true,
+                    "data": [
+                      {
+                        "id": 12,
+                        "organisation_id": 1,
+                        "category_id": 7,
+                        "sku": "SODA-330",
+                        "name": "Soda",
+                        "unit_cost": "6.000000",
+                        "cost_currency_code": "ZAR",
+                        "image_url": null,
+                        "active": true
+                      }
+                    ],
+                    "entries": 1,
+                    "total_count": null,
+                    "timestamp": 1795512600000
+                  }
+      parameters:
+        - $ref: "#/components/parameters/idSingleParam"
+
+  '/vending/products/{id}/image':
+    put:
+      tags:
+        - Data
+        - Vending
+      summary: Upload a vending product image
+      description: |-
+        Upload one PNG, JPEG or WebP image.
+      operationId: uploadVendingProductImage
+      x-tag-permissions:
+        - organisations
+      requestBody:
+        required: true
+        content:
+          'multipart/form-data':
+            schema:
+              type: object
+              properties:
+                image:
+                  type: string
+                  format: binary
+              required: [ image ]
+              additionalProperties: false
+      responses:
+        '401':
+          description: Authorization information is missing or invalid.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UnauthorizedResponse"
+        '400':
+          description: Bad request.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        '200':
+          description: Returns the product with its new image URL.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ success, data, total_count, timestamp ]
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/VendingProductsResponse"
+                  entries:
+                    type: integer
+                  total_count:
+                    type: integer
+                    nullable: true
+                  timestamp:
+                    type: integer
+                example:
+                  {
+                    "success": true,
+                    "data": [
+                      {
+                        "id": 12,
+                        "organisation_id": 1,
+                        "category_id": 7,
+                        "sku": "SODA-330",
+                        "name": "Soda",
+                        "unit_cost": "6.000000",
+                        "cost_currency_code": "ZAR",
+                        "image_url": "https://example.com/products/soda.webp",
+                        "active": true
+                      }
+                    ],
+                    "entries": 1,
+                    "total_count": null,
+                    "timestamp": 1795512600000
+                  }
+      parameters:
+        - $ref: "#/components/parameters/idSingleParam"
+    delete:
+      tags:
+        - Data
+        - Vending
+      summary: Remove a vending product image
+      operationId: deleteVendingProductImage
+      x-tag-permissions:
+        - organisations
+      responses:
+        '401':
+          description: Authorization information is missing or invalid.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UnauthorizedResponse"
+        '400':
+          description: Bad request.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        '200':
+          description: Returns the product after the image is removed.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ success, data, total_count, timestamp ]
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/VendingProductsResponse"
+                  entries:
+                    type: integer
+                  total_count:
+                    type: integer
+                    nullable: true
+                  timestamp:
+                    type: integer
+                example:
+                  {
+                    "success": true,
+                    "data": [
+                      {
+                        "id": 12,
+                        "organisation_id": 1,
+                        "category_id": 7,
+                        "sku": "SODA-330",
+                        "name": "Soda",
+                        "unit_cost": "6.000000",
+                        "cost_currency_code": "ZAR",
+                        "image_url": null,
+                        "active": true
+                      }
+                    ],
+                    "entries": 1,
+                    "total_count": null,
+                    "timestamp": 1795512600000
+                  }
+      parameters:
+        - $ref: "#/components/parameters/idSingleParam"
+
+  '/vending/kiosks/{kiosk_id}/catalog':
+    get:
+      tags:
+        - Data
+        - Vending
+      operationId: getVendingKioskCatalog
+      x-tag-permissions:
+        - organisations
+        - kiosks
+      summary: Get the kiosk catalogue
+      description: |-
+        Returns enabled channels with their products, prices and stock.
+      responses:
+        '401':
+          description: Authorization information is missing or invalid.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UnauthorizedResponse"
+        '400':
+          description: Bad request.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        '200':
+          description: Returns the products available for purchase.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ success, data, total_count, timestamp ]
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/VendingKioskCatalogResponse"
+                  entries:
+                    type: integer
+                  total_count:
+                    type: integer
+                    nullable: true
+                  timestamp:
+                    type: integer
+                example:
+                  {
+                    "success": true,
+                    "data": [
+                      {
+                        "kiosk": {
+                          "id": 83,
+                          "name": "Main Lobby",
+                          "uid": "KIOSK-83"
+                        },
+                        "slot": {
+                          "id": 42,
+                          "channel": 0,
+                          "capacity": 10
+                        },
+                        "product": {
+                          "id": 12,
+                          "sku": "SODA-330",
+                          "name": "Soda",
+                          "image_url": null
+                        },
+                        "price": {
+                          "amount": "15.000000",
+                          "currency_code": "ZAR"
+                        },
+                        "inventory": {
+                          "quantity": 4,
+                          "in_stock": true
+                        },
+                        "selection": {
+                          "kiosk_id": 83,
+                          "slot_id": 42,
+                          "product_id": 12,
+                          "channel": 0,
+                          "amount": "15.000000",
+                          "currency_code": "ZAR"
+                        }
+                      }
+                    ],
+                    "entries": 1,
+                    "total_count": null,
+                    "timestamp": 1795512600000
+                  }
+      parameters:
+        - $ref: "#/components/parameters/kioskIdParam"
+
+  '/vending/kiosks/{kiosk_id}/planogram':
+    get:
+      tags:
+        - Data
+        - Vending
+      operationId: getVendingPlanogram
+      x-tag-permissions:
+        - organisations
+        - kiosks
+      summary: Get the kiosk planogram
+      responses:
+        '401':
+          description: Authorization information is missing or invalid.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UnauthorizedResponse"
+        '400':
+          description: Bad request.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        '200':
+          description: Returns the kiosk channels and their current assignments.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ success, data, total_count, timestamp ]
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/VendingPlanogramResponse"
+                  entries:
+                    type: integer
+                  total_count:
+                    type: integer
+                    nullable: true
+                  timestamp:
+                    type: integer
+                example:
+                  {
+                    "success": true,
+                    "data": [
+                      {
+                        "id": 42,
+                        "kiosk_id": 83,
+                        "channel": 0,
+                        "capacity": 10,
+                        "enabled": true,
+                        "assignment": {
+                          "product_id": 12,
+                          "product": {
+                            "id": 12,
+                            "name": "Soda",
+                            "sku": "SODA-330"
+                          },
+                          "price": {
+                            "amount": 15,
+                            "currency_code": "ZAR"
+                          },
+                          "quantity": 4
+                        }
+                      }
+                    ],
+                    "entries": 1,
+                    "total_count": null,
+                    "timestamp": 1795512600000
+                  }
+      parameters:
+        - $ref: "#/components/parameters/kioskIdParam"
+    put:
+      tags:
+        - Data
+        - Vending
+      summary: Configure a kiosk channel
+      description: |-
+        Assign a product to a channel and set its price, capacity and stock thresholds.
+      operationId: configureVendingSlot
+      x-tag-permissions:
+        - organisations
+        - kiosks
+      requestBody:
+        required: true
+        content:
+          'application/json':
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                channel:
+                  type: integer
+                  format: int32
+                  minimum: 0
+                label:
+                  type: string
+                  nullable: true
+                row_number:
+                  type: integer
+                  format: int32
+                  nullable: true
+                column_number:
+                  type: integer
+                  format: int32
+                  nullable: true
+                coil:
+                  type: string
+                  nullable: true
+                capacity:
+                  type: integer
+                  format: int32
+                  minimum: 1
+                enabled:
+                  type: boolean
+                metadata:
+                  type: object
+                  additionalProperties: true
+                product_id:
+                  type: integer
+                  format: int64
+                  minimum: 1
+                  maximum: 9007199254740991
+                configured_unit_price:
+                  type: number
+                  minimum: 0
+                currency_code:
+                  type: string
+                  pattern: ^[A-Z]{3}$
+                par_level:
+                  type: integer
+                  format: int32
+                  minimum: 0
+                low_stock_threshold:
+                  type: integer
+                  format: int32
+                  minimum: 0
+              required: [ channel, capacity, product_id, configured_unit_price, currency_code ]
+      responses:
+        '401':
+          description: Authorization information is missing or invalid.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UnauthorizedResponse"
+        '400':
+          description: Bad request.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        '200':
+          description: Returns the updated planogram.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ success, data, total_count, timestamp ]
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/VendingPlanogramResponse"
+                  entries:
+                    type: integer
+                  total_count:
+                    type: integer
+                    nullable: true
+                  timestamp:
+                    type: integer
+                example:
+                  {
+                    "success": true,
+                    "data": [
+                      {
+                        "id": 42,
+                        "kiosk_id": 83,
+                        "channel": 0,
+                        "capacity": 10,
+                        "enabled": true,
+                        "assignment": {
+                          "product_id": 12,
+                          "product": {
+                            "id": 12,
+                            "name": "Soda",
+                            "sku": "SODA-330"
+                          },
+                          "price": {
+                            "amount": 15,
+                            "currency_code": "ZAR"
+                          },
+                          "quantity": 4
+                        }
+                      }
+                    ],
+                    "entries": 1,
+                    "total_count": null,
+                    "timestamp": 1795512600000
+                  }
+      parameters:
+        - $ref: "#/components/parameters/kioskIdParam"
+    delete:
+      tags:
+        - Data
+        - Vending
+      summary: Delete a kiosk channel
+      description: |-
+        If the channel does not exist, deleted_count is 0.
+      operationId: deleteVendingPlanogramChannel
+      x-tag-permissions:
+        - organisations
+        - kiosks
+      responses:
+        '401':
+          description: Authorization information is missing or invalid.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UnauthorizedResponse"
+        '400':
+          description: Bad request.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        '200':
+          description: Returns the number of channels deleted.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ success, data, total_count, timestamp ]
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/VendingPlanogramChannelDeleteResponse"
+                    minItems: 1
+                    maxItems: 1
+                  entries:
+                    type: integer
+                  total_count:
+                    type: integer
+                    nullable: true
+                  timestamp:
+                    type: integer
+                example:
+                  {
+                    "success": true,
+                    "data": [
+                      {
+                        "kiosk_id": 83,
+                        "channel": 0,
+                        "deleted_count": 1
+                      }
+                    ],
+                    "total_count": null,
+                    "timestamp": 1795512600000
+                  }
+        '409':
+          description: The channel is still in use.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+      parameters:
+        - $ref: "#/components/parameters/kioskIdParam"
+        - in: query
+          name: channel
+          required: true
+          description: The channel to delete. Use 0 for the first channel.
+          schema:
+            allOf:
+              - not:
+                  type: string
+                  pattern: ^\s*$
+              - type: integer
+                format: int32
+                minimum: 0
+
+  '/vending/kiosks/{kiosk_id}/inventory':
+    get:
+      tags:
+        - Data
+        - Vending
+      operationId: getVendingInventory
+      x-tag-permissions:
+        - organisations
+        - kiosks
+      summary: Get kiosk inventory balances
+      description: |-
+        Use a kiosk ID or _all. A balance is low when its quantity is at or below the channel threshold.
+        The default limit is 200. Use export=true to request a CSV.
+      responses:
+        '401':
+          description: Authorization information is missing or invalid.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UnauthorizedResponse"
+        '400':
+          description: Bad request.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        '200':
+          description: Returns matching balances or a count.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ success, data, total_count, timestamp ]
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: array
+                    items:
+                      anyOf:
+                        - $ref: "#/components/schemas/VendingInventoryResponse"
+                        - $ref: "#/components/schemas/VendingRecordCountResponse"
+                  entries:
+                    type: integer
+                  total_count:
+                    type: integer
+                    nullable: true
+                  has_more:
+                    type: boolean
+                    description: Whether another keyset page is available.
+                  timestamp:
+                    type: integer
+                example:
+                  {
+                    "success": true,
+                    "data": [
+                      {
+                        "id": 57,
+                        "organisation_id": 1,
+                        "kiosk_id": 83,
+                        "kiosk_name": "Main Lobby",
+                        "slot_id": 42,
+                        "channel": 0,
+                        "product_id": 12,
+                        "product_name": "Soda",
+                        "quantity": 4,
+                        "low_stock": false
+                      }
+                    ],
+                    "entries": 1,
+                    "total_count": null,
+                    "timestamp": 1795512600000
+                  }
+      parameters:
+        - $ref: "#/components/parameters/kioskIdAllParam"
+        - $ref: "#/components/parameters/vendingKioskScopeParam"
+        - $ref: "#/components/parameters/limitParam"
+        - $ref: "#/components/parameters/offsetParam"
+        - $ref: "#/components/parameters/orderParam"
+        - $ref: "#/components/parameters/countParam"
+        - $ref: "#/components/parameters/includeCountParam"
+        - $ref: "#/components/parameters/keysetParam"
+        - $ref: "#/components/parameters/cursorParam"
+        - $ref: "#/components/parameters/whereParam"
+        - $ref: "#/components/parameters/others"
+        - $ref: "#/components/parameters/reports_export"
+        - $ref: "#/components/parameters/smallerThanParam"
+        - $ref: "#/components/parameters/greaterThanParam"
+        - $ref: "#/components/parameters/smallerThanEqualParam"
+        - $ref: "#/components/parameters/greaterThanEqualParam"
+
+  '/vending/inventory/events':
+    post:
+      tags:
+        - Data
+        - Vending
+      summary: Record an inventory movement
+      description: |-
+        When retrying, send the same idempotency key and movement details to get the original event.
+      operationId: createVendingInventoryEvent
+      x-tag-permissions:
+        - organisations
+        - kiosks
+      requestBody:
+        required: true
+        content:
+          'application/json':
+            schema:
+              type: object
+              additionalProperties: false
+              not:
+                anyOf:
+                  - type: object
+                    required: [ event_type, quantity_delta ]
+                    properties:
+                      event_type:
+                        enum: [ waste, expiry ]
+                      quantity_delta:
+                        type: integer
+                        minimum: 1
+                  - type: object
+                    required: [ event_type, quantity_delta ]
+                    properties:
+                      event_type:
+                        enum: [ restock ]
+                      quantity_delta:
+                        type: integer
+                        maximum: -1
+              properties:
+                kiosk_id:
+                  type: integer
+                  format: int32
+                  minimum: 1
+                slot_id:
+                  type: integer
+                  format: int64
+                  minimum: 1
+                  maximum: 9007199254740991
+                product_id:
+                  type: integer
+                  format: int64
+                  minimum: 1
+                  maximum: 9007199254740991
+                event_type:
+                  type: string
+                  enum: [ opening, restock, count_adjustment, waste, expiry, manual_adjustment, product_change ]
+                quantity_delta:
+                  type: integer
+                  format: int32
+                  not:
+                    enum: [ 0 ]
+                  description: Must be positive for restocks and negative for waste or expiry.
+                occurred_at:
+                  type: string
+                  format: date-time
+                idempotency_key:
+                  type: string
+                  nullable: true
+                  maxLength: 200
+                reason:
+                  type: string
+                  nullable: true
+                metadata:
+                  type: object
+                  additionalProperties: true
+              required: [ kiosk_id, slot_id, product_id, event_type, quantity_delta ]
+      responses:
+        '401':
+          description: Authorization information is missing or invalid.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UnauthorizedResponse"
+        '400':
+          description: Bad request.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        '200':
+          description: Returns the recorded movement.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ success, data, total_count, timestamp ]
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/VendingInventoryEventResponse"
+                  entries:
+                    type: integer
+                  total_count:
+                    type: integer
+                    nullable: true
+                  timestamp:
+                    type: integer
+                example:
+                  {
+                    "success": true,
+                    "data": [
+                      {
+                        "id": 87,
+                        "organisation_id": 1,
+                        "kiosk_id": 83,
+                        "slot_id": 42,
+                        "product_id": 12,
+                        "event_type": "restock",
+                        "quantity_delta": 4,
+                        "occurred_at": "2026-11-24T09:30:00Z",
+                        "vend_id": null,
+                        "actor_user_id": 8,
+                        "source": "api",
+                        "idempotency_key": "restock-42-001",
+                        "reason": null,
+                        "unit_cost": null,
+                        "cost_currency_code": null,
+                        "metadata": { },
+                        "created_at": "2026-11-24T09:30:00Z"
+                      }
+                    ],
+                    "entries": 1,
+                    "total_count": null,
+                    "timestamp": 1795512600000
+                  }
+
+  '/vending/inventory/events/{kiosk_id}':
+    get:
+      tags:
+        - Data
+        - Vending
+      operationId: getInventoryEvents
+      x-tag-permissions:
+        - organisations
+        - kiosks
+      summary: List inventory movements
+      description: |-
+        Use a kiosk ID or _all. For example, event_type=restock finds restocks.
+        The default limit is 2000, newest first. Get requested CSV exports from /users_exports/_all.
+      responses:
+        '401':
+          description: Authorization information is missing or invalid.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UnauthorizedResponse"
+        '400':
+          description: Bad request.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        '200':
+          description: Returns matching movements or a count.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ success, data, total_count, timestamp ]
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: array
+                    items:
+                      anyOf:
+                        - $ref: "#/components/schemas/VendingInventoryEventsResponse"
+                        - $ref: "#/components/schemas/VendingRecordCountResponse"
+                  entries:
+                    type: integer
+                  total_count:
+                    type: integer
+                    nullable: true
+                  has_more:
+                    type: boolean
+                    description: Whether another keyset page is available.
+                  timestamp:
+                    type: integer
+                example:
+                  {
+                    "success": true,
+                    "data": [
+                      {
+                        "id": 87,
+                        "organisation_id": 1,
+                        "kiosk_id": 83,
+                        "slot_id": 42,
+                        "product_id": 12,
+                        "event_type": "restock",
+                        "quantity_delta": 4,
+                        "occurred_at": "2026-11-24T09:30:00Z",
+                        "vend_id": null,
+                        "actor_user_id": 8,
+                        "source": "api",
+                        "idempotency_key": "restock-42-001",
+                        "reason": null,
+                        "unit_cost": null,
+                        "cost_currency_code": null,
+                        "metadata": { },
+                        "created_at": "2026-11-24T09:30:00Z",
+                        "organisations": {
+                          "id": 1,
+                          "name": "Payway",
+                          "currency_code": "ZAR"
+                        },
+                        "kiosks": {
+                          "id": 83,
+                          "name": "Main Lobby",
+                          "uid": "KIOSK-83"
+                        },
+                        "vending_slots": {
+                          "id": 42,
+                          "kiosk_id": 83,
+                          "channel": 0,
+                          "label": null,
+                          "product_id": 12,
+                          "capacity": 10
+                        },
+                        "vending_products": {
+                          "id": 12,
+                          "sku": "SODA-330",
+                          "name": "Soda"
+                        },
+                        "vending_vends": null,
+                        "users": {
+                          "id": 8,
+                          "displayname": "Lee"
+                        }
+                      }
+                    ],
+                    "entries": 1,
+                    "total_count": null,
+                    "timestamp": 1795512600000
+                  }
+      parameters:
+        - $ref: "#/components/parameters/kioskIdAllParam"
+        - $ref: "#/components/parameters/vendingKioskScopeParam"
+        - $ref: "#/components/parameters/limitParam"
+        - $ref: "#/components/parameters/offsetParam"
+        - $ref: "#/components/parameters/orderParam"
+        - $ref: "#/components/parameters/countParam"
+        - $ref: "#/components/parameters/includeCountParam"
+        - $ref: "#/components/parameters/keysetParam"
+        - $ref: "#/components/parameters/cursorParam"
+        - $ref: "#/components/parameters/whereParam"
+        - $ref: "#/components/parameters/others"
+        - $ref: "#/components/parameters/reports_export"
+
+  '/vending/vends/{kiosk_id}':
+    get:
+      tags:
+        - Data
+        - Vending
+      operationId: getVendingVends
+      x-tag-permissions:
+        - organisations
+        - kiosks
+      summary: List vends
+      description: |-
+        Use a kiosk ID or _all. For example, kiosks.name=Main%20Lobby filters by the kiosk name.
+        The default limit is 200, newest first. Get requested CSV exports from /users_exports/_all.
+      responses:
+        '401':
+          description: Authorization information is missing or invalid.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UnauthorizedResponse"
+        '400':
+          description: Bad request.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        '200':
+          description: Returns matching vends or a count.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ success, data, total_count, timestamp ]
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: array
+                    items:
+                      anyOf:
+                        - $ref: "#/components/schemas/VendingVendsResponse"
+                        - $ref: "#/components/schemas/VendingRecordCountResponse"
+                  entries:
+                    type: integer
+                  total_count:
+                    type: integer
+                    nullable: true
+                  has_more:
+                    type: boolean
+                    description: Whether another keyset page is available.
+                  timestamp:
+                    type: integer
+                example:
+                  {
+                    "success": true,
+                    "data": [
+                      {
+                        "id": 101,
+                        "event_id": "12c242cc-8e10-4ddb-b2c6-a805dc349c5b",
+                        "organisation_id": 1,
+                        "kiosk_id": 83,
+                        "channel": 0,
+                        "slot_id": 42,
+                        "product_id": 12,
+                        "transaction_id": null,
+                        "transaction_timestamp": null,
+                        "mapping_status": "mapped",
+                        "quantity": 1,
+                        "vend_succeeded": true,
+                        "dispense_result_code": 0,
+                        "vend_occurred_at": "2026-11-24T09:30:00Z",
+                        "time_source": "message",
+                        "payment_method": "cash",
+                        "product_name_snapshot": "Soda",
+                        "sku_snapshot": "SODA-330",
+                        "configured_unit_price": 15,
+                        "configured_currency_code": "ZAR",
+                        "actual_amount": 15,
+                        "actual_currency_code": "ZAR",
+                        "unit_cost": null,
+                        "cost_currency_code": null,
+                        "price_variance": 0,
+                        "gross_margin": null,
+                        "created_at": "2026-11-24T09:30:00Z",
+                        "organisations": {
+                          "id": 1,
+                          "name": "Payway",
+                          "currency_code": "ZAR"
+                        },
+                        "kiosks": {
+                          "id": 83,
+                          "name": "Main Lobby",
+                          "uid": "KIOSK-83"
+                        },
+                        "status_codes": null,
+                        "transactions": null
+                      }
+                    ],
+                    "entries": 1,
+                    "total_count": null,
+                    "timestamp": 1795512600000
+                  }
+      parameters:
+        - $ref: "#/components/parameters/kioskIdAllParam"
+        - $ref: "#/components/parameters/vendingKioskScopeParam"
+        - $ref: "#/components/parameters/limitParam"
+        - $ref: "#/components/parameters/offsetParam"
+        - $ref: "#/components/parameters/orderParam"
+        - $ref: "#/components/parameters/countParam"
+        - $ref: "#/components/parameters/includeCountParam"
+        - $ref: "#/components/parameters/keysetParam"
+        - $ref: "#/components/parameters/cursorParam"
+        - $ref: "#/components/parameters/whereParam"
+        - $ref: "#/components/parameters/others"
+        - $ref: "#/components/parameters/reports_export"
+
+  '/vending/alerts':
+    post:
+      tags:
+        - Data
+        - Vending
+      summary: Record an alert detection
+      description: |-
+        A detection updates the alert with the same organisation, kiosk, issue, slot and channel.
+        An older detection leaves the alert as it was. If a suppression matches, the outcome is suppressed and alert is null.
+      operationId: postVendingAlert
+      x-tag-permissions:
+        - organisations
+        - kiosks
+      requestBody:
+        required: true
+        content:
+          'application/json':
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                organisation_id:
+                  type: integer
+                  format: int32
+                  minimum: 1
+                kiosk_id:
+                  type: integer
+                  format: int32
+                  minimum: 1
+                issue:
+                  type: string
+                  minLength: 1
+                  maxLength: 128
+                  pattern: .*\S.*
+                  description: Stable issue code. Known values include motor_fault, low_stock, no_slot, no_product,
+                    invalid_channel; other issue strings are allowed.
+                  example: no_product
+                slot_id:
+                  type: integer
+                  format: int64
+                  minimum: 1
+                  maximum: 9007199254740991
+                  nullable: true
+                channel_id:
+                  type: integer
+                  format: int32
+                  minimum: 0
+                  description: Kiosk-local channel number. May be unknown for invalid_channel alerts.
+                  nullable: true
+                severity:
+                  type: string
+                  enum: [ Info, Warning, Critical ]
+                title:
+                  type: string
+                  minLength: 1
+                  maxLength: 250
+                  pattern: .*\S.*
+                message:
+                  type: string
+                  nullable: true
+                metadata:
+                  type: object
+                  additionalProperties: true
+                  default: { }
+                status:
+                  type: string
+                  enum: [ Open, Acknowledged, Resolved ]
+                  default: Open
+                last_detected:
+                  type: string
+                  format: date-time
+                  description: Detection time; defaults to database time. Older detections do not overwrite newer state.
+              required: [ organisation_id, kiosk_id, issue, severity, title ]
+      responses:
+        '401':
+          description: Authorization information is missing or invalid.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UnauthorizedResponse"
+        '400':
+          description: Bad request.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        '200':
+          description: Returns the detection outcome.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ success, data, total_count, timestamp ]
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/VendingAlertDetectionResponse"
+                  entries:
+                    type: integer
+                  total_count:
+                    type: integer
+                    nullable: true
+                  timestamp:
+                    type: integer
+                example:
+                  {
+                    "success": true,
+                    "data": [
+                      {
+                        "outcome": "created",
+                        "alert": {
+                          "id": 11,
+                          "organisation_id": 1,
+                          "kiosk_id": 83,
+                          "slot_id": 42,
+                          "channel_id": 0,
+                          "issue": "low_stock",
+                          "status": "Open",
+                          "severity": "Warning",
+                          "title": "Low stock",
+                          "first_detected": "2026-11-24T09:30:00Z",
+                          "last_detected": "2026-11-24T09:30:00Z"
+                        }
+                      }
+                    ],
+                    "entries": 1,
+                    "total_count": null,
+                    "timestamp": 1795512600000
+                  }
+
+  '/vending/alerts/{id}':
+    get:
+      tags:
+        - Data
+        - Vending
+      operationId: getVendingAlerts
+      x-tag-permissions:
+        - organisations
+        - kiosks
+      summary: Get an alert or list alerts
+      description: |-
+        Use an alert ID to get the alert and its matching suppression rules. Use _all to list alerts.
+        For example, where[status][eq]=Open finds open alerts. The default list limit is 200.
+      responses:
+        '401':
+          description: Authorization information is missing or invalid.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UnauthorizedResponse"
+        '400':
+          description: Bad request.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        '200':
+          description: Returns the matching alerts.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ success, data, total_count, timestamp ]
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/VendingAlertsResponse"
+                  entries:
+                    type: integer
+                  total_count:
+                    type: integer
+                    nullable: true
+                  has_more:
+                    type: boolean
+                    description: Whether another keyset page is available.
+                  timestamp:
+                    type: integer
+                example:
+                  {
+                    "success": true,
+                    "data": [
+                      {
+                        "id": 11,
+                        "organisation_id": 1,
+                        "kiosk_id": 83,
+                        "slot_id": 42,
+                        "channel_id": 0,
+                        "issue": "low_stock",
+                        "status": "Open",
+                        "severity": "Warning",
+                        "title": "Low stock",
+                        "first_detected": "2026-11-24T09:30:00Z",
+                        "last_detected": "2026-11-24T09:30:00Z"
+                      }
+                    ],
+                    "entries": 1,
+                    "total_count": null,
+                    "timestamp": 1795512600000
+                  }
+      parameters:
+        - $ref: "#/components/parameters/idParam"
+        - $ref: "#/components/parameters/limitParam"
+        - $ref: "#/components/parameters/offsetParam"
+        - $ref: "#/components/parameters/orderParam"
+        - $ref: "#/components/parameters/whereParam"
+        - $ref: "#/components/parameters/others"
+        - in: query
+          name: active_suppression
+          schema:
+            type: boolean
+          description: Filter by whether an active suppression matches the alert.
+    patch:
+      tags:
+        - Data
+        - Vending
+      summary: Change an alert status
+      description: |-
+        Use the suppression endpoint to suppress an alert.
+      operationId: patchVendingAlert
+      x-tag-permissions:
+        - organisations
+        - kiosks
+      requestBody:
+        required: true
+        content:
+          'application/json':
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                status:
+                  type: string
+                  enum: [ Open, Acknowledged, Resolved ]
+              required: [ status ]
+      responses:
+        '401':
+          description: Authorization information is missing or invalid.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UnauthorizedResponse"
+        '400':
+          description: Bad request.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        '200':
+          description: Returns the updated alert.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ success, data, total_count, timestamp ]
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/VendingAlertsResponse"
+                  entries:
+                    type: integer
+                  total_count:
+                    type: integer
+                    nullable: true
+                  timestamp:
+                    type: integer
+                example:
+                  {
+                    "success": true,
+                    "data": [
+                      {
+                        "id": 11,
+                        "organisation_id": 1,
+                        "kiosk_id": 83,
+                        "slot_id": 42,
+                        "channel_id": 0,
+                        "issue": "low_stock",
+                        "status": "Acknowledged",
+                        "severity": "Warning",
+                        "title": "Low stock",
+                        "first_detected": "2026-11-24T09:30:00Z",
+                        "last_detected": "2026-11-24T09:30:00Z"
+                      }
+                    ],
+                    "entries": 1,
+                    "total_count": null,
+                    "timestamp": 1795512600000
+                  }
+      parameters:
+        - $ref: "#/components/parameters/idSingleParam"
+
+  '/vending/alerts/{id}/history':
+    get:
+      tags:
+        - Data
+        - Vending
+      operationId: getVendingAlertHistory
+      x-tag-permissions:
+        - organisations
+        - kiosks
+      summary: Get an alert history
+      responses:
+        '401':
+          description: Authorization information is missing or invalid.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UnauthorizedResponse"
+        '400':
+          description: Bad request.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        '200':
+          description: Returns the alert status changes and suppression activity.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ success, data, total_count, timestamp ]
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/VendingAlertHistoryResponse"
+                  entries:
+                    type: integer
+                  total_count:
+                    type: integer
+                    nullable: true
+                  timestamp:
+                    type: integer
+                example:
+                  {
+                    "success": true,
+                    "data": [
+                      {
+                        "id": 1,
+                        "alert_id": 11,
+                        "event": "created",
+                        "new_status": "Open",
+                        "details": { },
+                        "created_at": "2026-11-24T09:30:00Z"
+                      }
+                    ],
+                    "entries": 1,
+                    "total_count": null,
+                    "timestamp": 1795512600000
+                  }
+      parameters:
+        - $ref: "#/components/parameters/idSingleParam"
+
+  '/vending/alerts/{id}/suppressions':
+    post:
+      tags:
+        - Data
+        - Vending
+      summary: Suppress an alert
+      description: |-
+        The rule matches later detections for the same organisation, kiosk and issue.
+        If the rule has a slot or channel, either specified value can match.
+      operationId: createVendingAlertSuppression
+      x-tag-permissions:
+        - organisations
+        - kiosks
+      requestBody:
+        required: true
+        content:
+          'application/json':
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                ends_at:
+                  type: string
+                  format: date-time
+                  nullable: true
+                  description: Exclusive expiry; null or omitted means forever. Must be in the future.
+                reason:
+                  type: string
+                  nullable: true
+      responses:
+        '401':
+          description: Authorization information is missing or invalid.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UnauthorizedResponse"
+        '400':
+          description: Bad request.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        '200':
+          description: Returns the new suppression rule.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ success, data, total_count, timestamp ]
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/VendingAlertSuppressionsResponse"
+                  entries:
+                    type: integer
+                  total_count:
+                    type: integer
+                    nullable: true
+                  timestamp:
+                    type: integer
+                example:
+                  {
+                    "success": true,
+                    "data": [
+                      {
+                        "id": 2,
+                        "alert_id": 11,
+                        "organisation_id": 1,
+                        "kiosk_id": 83,
+                        "issue": "low_stock",
+                        "slot_id": null,
+                        "channel_id": null,
+                        "ends_at": null,
+                        "reason": "Scheduled restock",
+                        "created_by": 8,
+                        "created_at": "2026-11-24T09:30:00Z"
+                      }
+                    ],
+                    "entries": 1,
+                    "total_count": null,
+                    "timestamp": 1795512600000
+                  }
+      parameters:
+        - $ref: "#/components/parameters/idSingleParam"
+
+  '/vending/alert-suppressions':
+    get:
+      tags:
+        - Data
+        - Vending
+      operationId: getVendingAlertSuppressions
+      x-tag-permissions:
+        - organisations
+        - kiosks
+      summary: List alert suppression rules
+      description: |-
+        The list includes active and expired rules by default and returns up to 200 rows.
+      responses:
+        '401':
+          description: Authorization information is missing or invalid.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UnauthorizedResponse"
+        '400':
+          description: Bad request.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        '200':
+          description: Returns matching suppression rules.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ success, data, total_count, timestamp ]
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/VendingAlertSuppressionsResponse"
+                  entries:
+                    type: integer
+                  total_count:
+                    type: integer
+                    nullable: true
+                  has_more:
+                    type: boolean
+                    description: Whether another keyset page is available.
+                  timestamp:
+                    type: integer
+                example:
+                  {
+                    "success": true,
+                    "data": [
+                      {
+                        "id": 2,
+                        "alert_id": 11,
+                        "organisation_id": 1,
+                        "kiosk_id": 83,
+                        "issue": "low_stock",
+                        "slot_id": null,
+                        "channel_id": null,
+                        "ends_at": null,
+                        "reason": "Scheduled restock",
+                        "created_by": 8,
+                        "created_at": "2026-11-24T09:30:00Z",
+                        "active": true
+                      }
+                    ],
+                    "entries": 1,
+                    "total_count": null,
+                    "timestamp": 1795512600000
+                  }
+      parameters:
+        - $ref: "#/components/parameters/limitParam"
+        - $ref: "#/components/parameters/offsetParam"
+        - $ref: "#/components/parameters/orderParam"
+        - $ref: "#/components/parameters/whereParam"
+        - $ref: "#/components/parameters/others"
+        - in: query
+          name: active
+          schema:
+            type: boolean
+          description: Use true for active rules or false for expired rules.
+
+  '/vending/alert-suppressions/{id}':
+    delete:
+      tags:
+        - Data
+        - Vending
+      summary: Remove an alert suppression rule
+      description: |-
+        The rule stops applying immediately. Its details remain in the alert history.
+      operationId: deleteVendingAlertSuppression
+      x-tag-permissions:
+        - organisations
+        - kiosks
+      responses:
+        '401':
+          description: Authorization information is missing or invalid.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UnauthorizedResponse"
+        '400':
+          description: Bad request.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        '200':
+          description: Returns the removed suppression rule.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ success, data, total_count, timestamp ]
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/VendingAlertSuppressionsResponse"
+                  entries:
+                    type: integer
+                  total_count:
+                    type: integer
+                    nullable: true
+                  timestamp:
+                    type: integer
+                example:
+                  {
+                    "success": true,
+                    "data": [
+                      {
+                        "id": 2,
+                        "alert_id": 11,
+                        "organisation_id": 1,
+                        "kiosk_id": 83,
+                        "issue": "low_stock",
+                        "slot_id": null,
+                        "channel_id": null,
+                        "ends_at": null,
+                        "reason": "Scheduled restock",
+                        "created_by": 8,
+                        "created_at": "2026-11-24T09:30:00Z"
+                      }
+                    ],
+                    "total_count": null,
+                    "timestamp": 1795512600000
+                  }
+      parameters:
+        - $ref: "#/components/parameters/idSingleParam"
 
   '/transactions/{id}':
     get:
@@ -9366,13 +11893,30 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
         '200':
-          description: Returns an array of "transaction" items from the database
+          description: Returns a standard response containing transaction items and optional pagination metadata
           content:
             application/json:
               schema:
-                type: array
-                items:
-                  $ref: "#/components/schemas/TransactionsResponse"
+                type: object
+                required: [ success, data, entries, total_count, timestamp ]
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/TransactionsResponse"
+                  entries:
+                    type: integer
+                  total_count:
+                    type: integer
+                    nullable: true
+                    description: Exact filtered total when requested; null when the count is skipped.
+                  has_more:
+                    type: boolean
+                    description: Present for keyset pages; true when another sequential page exists.
+                  timestamp:
+                    type: integer
                 example:
                   {
                     "success": true,
@@ -9453,8 +11997,10 @@ paths:
         - $ref: "#/components/parameters/offsetParam"
         - $ref: "#/components/parameters/orderParam"
         - $ref: "#/components/parameters/countParam"
+        - $ref: "#/components/parameters/includeCountParam"
+        - $ref: "#/components/parameters/keysetParam"
+        - $ref: "#/components/parameters/cursorParam"
         - $ref: "#/components/parameters/others"
-
 
   '/customer_transactions/{id}':
     get:
@@ -9548,6 +12094,72 @@ paths:
         - $ref: "#/components/parameters/offsetParam"
         - $ref: "#/components/parameters/orderParam"
         - $ref: "#/components/parameters/countParam"
+        - $ref: "#/components/parameters/includeCountParam"
+        - $ref: "#/components/parameters/keysetParam"
+        - $ref: "#/components/parameters/cursorParam"
+        - $ref: "#/components/parameters/others"
+
+  '/users_exports/{id}':
+    get:
+      tags:
+        - Data
+        - Users Exports
+      operationId: getUsersExports
+      x-tag-permissions:
+        - users
+      summary: Get object for users exports
+      description: |-
+        This endpoint is used to retrieve all exports for a user.
+      responses:
+        '401':
+          description: Authorization information is missing or invalid.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UnauthorizedResponse"
+        '400':
+          description: Bad request.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        '200':
+          description: Returns an array of "transaction" items from the database
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/UsersExportsResponse"
+                example:
+                  {
+                    "success": true,
+                    "data": [
+                      {
+                        "name": "Test",
+                        "url": "test",
+                        "created_at": "2026-07-08T05:06:58.270Z",
+                        "expire_at": "2026-07-08T07:07:06.000Z",
+                        "users": {
+                          "id": 1,
+                          "displayname": "Matthew Pomario",
+                          "active": true
+                        }
+                      }
+                    ],
+                    "entries": 1,
+                    "total_count": null,
+                    "timestamp": 1723628631562
+                  }
+      parameters:
+        - $ref: "#/components/parameters/idAllOnlyParam"
+        - $ref: "#/components/parameters/limitParam"
+        - $ref: "#/components/parameters/offsetParam"
+        - $ref: "#/components/parameters/orderParam"
+        - $ref: "#/components/parameters/countParam"
+        - $ref: "#/components/parameters/includeCountParam"
+        - $ref: "#/components/parameters/keysetParam"
+        - $ref: "#/components/parameters/cursorParam"
         - $ref: "#/components/parameters/others"
 
   '/telemetry/types/{id}':
@@ -9598,6 +12210,9 @@ paths:
         - $ref: "#/components/parameters/offsetParam"
         - $ref: "#/components/parameters/orderParam"
         - $ref: "#/components/parameters/countParam"
+        - $ref: "#/components/parameters/includeCountParam"
+        - $ref: "#/components/parameters/keysetParam"
+        - $ref: "#/components/parameters/cursorParam"
         - $ref: "#/components/parameters/others"
 
   '/telemetry/utilities/{id}':
@@ -9680,6 +12295,9 @@ paths:
         - $ref: "#/components/parameters/offsetParam"
         - $ref: "#/components/parameters/orderParam"
         - $ref: "#/components/parameters/countParam"
+        - $ref: "#/components/parameters/includeCountParam"
+        - $ref: "#/components/parameters/keysetParam"
+        - $ref: "#/components/parameters/cursorParam"
         - $ref: "#/components/parameters/others"
 
   '/refunds/{id}':
@@ -9744,6 +12362,9 @@ paths:
       - $ref: "#/components/parameters/offsetParam"
       - $ref: "#/components/parameters/orderParam"
       - $ref: "#/components/parameters/countParam"
+      - $ref: "#/components/parameters/includeCountParam"
+      - $ref: "#/components/parameters/keysetParam"
+      - $ref: "#/components/parameters/cursorParam"
       - $ref: "#/components/parameters/others"
       - $ref: "#/components/parameters/smallerThanParam"
       - $ref: "#/components/parameters/greaterThanParam"
@@ -9952,6 +12573,9 @@ paths:
       - $ref: "#/components/parameters/offsetParam"
       - $ref: "#/components/parameters/orderParam"
       - $ref: "#/components/parameters/countParam"
+      - $ref: "#/components/parameters/includeCountParam"
+      - $ref: "#/components/parameters/keysetParam"
+      - $ref: "#/components/parameters/cursorParam"
       - $ref: "#/components/parameters/others"
       - $ref: "#/components/parameters/smallerThanParam"
       - $ref: "#/components/parameters/greaterThanParam"
@@ -10245,6 +12869,9 @@ paths:
       - $ref: "#/components/parameters/offsetParam"
       - $ref: "#/components/parameters/orderParam"
       - $ref: "#/components/parameters/countParam"
+      - $ref: "#/components/parameters/includeCountParam"
+      - $ref: "#/components/parameters/keysetParam"
+      - $ref: "#/components/parameters/cursorParam"
       - $ref: "#/components/parameters/others"
       - $ref: "#/components/parameters/smallerThanParam"
       - $ref: "#/components/parameters/greaterThanParam"
@@ -10474,6 +13101,9 @@ paths:
       - $ref: "#/components/parameters/offsetParam"
       - $ref: "#/components/parameters/orderParam"
       - $ref: "#/components/parameters/countParam"
+      - $ref: "#/components/parameters/includeCountParam"
+      - $ref: "#/components/parameters/keysetParam"
+      - $ref: "#/components/parameters/cursorParam"
       - $ref: "#/components/parameters/others"
       - $ref: "#/components/parameters/smallerThanParam"
       - $ref: "#/components/parameters/greaterThanParam"
@@ -10583,6 +13213,9 @@ paths:
       - $ref: "#/components/parameters/offsetParam"
       - $ref: "#/components/parameters/orderParam"
       - $ref: "#/components/parameters/countParam"
+      - $ref: "#/components/parameters/includeCountParam"
+      - $ref: "#/components/parameters/keysetParam"
+      - $ref: "#/components/parameters/cursorParam"
       - $ref: "#/components/parameters/others"
       - $ref: "#/components/parameters/smallerThanParam"
       - $ref: "#/components/parameters/greaterThanParam"
@@ -10713,6 +13346,9 @@ paths:
       - $ref: "#/components/parameters/offsetParam"
       - $ref: "#/components/parameters/orderParam"
       - $ref: "#/components/parameters/countParam"
+      - $ref: "#/components/parameters/includeCountParam"
+      - $ref: "#/components/parameters/keysetParam"
+      - $ref: "#/components/parameters/cursorParam"
       - $ref: "#/components/parameters/others"
       - $ref: "#/components/parameters/smallerThanParam"
       - $ref: "#/components/parameters/greaterThanParam"
@@ -11137,6 +13773,9 @@ paths:
       - $ref: "#/components/parameters/offsetParam"
       - $ref: "#/components/parameters/orderParam"
       - $ref: "#/components/parameters/countParam"
+      - $ref: "#/components/parameters/includeCountParam"
+      - $ref: "#/components/parameters/keysetParam"
+      - $ref: "#/components/parameters/cursorParam"
       - $ref: "#/components/parameters/others"
       - $ref: "#/components/parameters/smallerThanParam"
       - $ref: "#/components/parameters/greaterThanParam"
@@ -11225,6 +13864,9 @@ paths:
       - $ref: "#/components/parameters/offsetParam"
       - $ref: "#/components/parameters/orderParam"
       - $ref: "#/components/parameters/countParam"
+      - $ref: "#/components/parameters/includeCountParam"
+      - $ref: "#/components/parameters/keysetParam"
+      - $ref: "#/components/parameters/cursorParam"
       - $ref: "#/components/parameters/others"
       - $ref: "#/components/parameters/smallerThanParam"
       - $ref: "#/components/parameters/greaterThanParam"
@@ -11298,6 +13940,9 @@ paths:
       - $ref: "#/components/parameters/offsetParam"
       - $ref: "#/components/parameters/orderParam"
       - $ref: "#/components/parameters/countParam"
+      - $ref: "#/components/parameters/includeCountParam"
+      - $ref: "#/components/parameters/keysetParam"
+      - $ref: "#/components/parameters/cursorParam"
       - $ref: "#/components/parameters/others"
       - $ref: "#/components/parameters/smallerThanParam"
       - $ref: "#/components/parameters/greaterThanParam"
@@ -11495,6 +14140,9 @@ paths:
       - $ref: "#/components/parameters/offsetParam"
       - $ref: "#/components/parameters/orderParam"
       - $ref: "#/components/parameters/countParam"
+      - $ref: "#/components/parameters/includeCountParam"
+      - $ref: "#/components/parameters/keysetParam"
+      - $ref: "#/components/parameters/cursorParam"
       - $ref: "#/components/parameters/others"
       - $ref: "#/components/parameters/smallerThanParam"
       - $ref: "#/components/parameters/greaterThanParam"
@@ -11692,6 +14340,9 @@ paths:
       - $ref: "#/components/parameters/offsetParam"
       - $ref: "#/components/parameters/orderParam"
       - $ref: "#/components/parameters/countParam"
+      - $ref: "#/components/parameters/includeCountParam"
+      - $ref: "#/components/parameters/keysetParam"
+      - $ref: "#/components/parameters/cursorParam"
       - $ref: "#/components/parameters/others"
       - $ref: "#/components/parameters/smallerThanParam"
       - $ref: "#/components/parameters/greaterThanParam"
@@ -11710,6 +14361,7 @@ paths:
       operationId: createTemplates
       x-tag-permissions:
         - resellers
+        - templates
       requestBody:
         required: true
         content:
@@ -11982,6 +14634,9 @@ paths:
       - $ref: "#/components/parameters/offsetParam"
       - $ref: "#/components/parameters/orderParam"
       - $ref: "#/components/parameters/countParam"
+      - $ref: "#/components/parameters/includeCountParam"
+      - $ref: "#/components/parameters/keysetParam"
+      - $ref: "#/components/parameters/cursorParam"
       - $ref: "#/components/parameters/others"
       - $ref: "#/components/parameters/smallerThanParam"
       - $ref: "#/components/parameters/greaterThanParam"
@@ -12331,6 +14986,9 @@ paths:
       - $ref: "#/components/parameters/offsetParam"
       - $ref: "#/components/parameters/orderParam"
       - $ref: "#/components/parameters/countParam"
+      - $ref: "#/components/parameters/includeCountParam"
+      - $ref: "#/components/parameters/keysetParam"
+      - $ref: "#/components/parameters/cursorParam"
       - $ref: "#/components/parameters/others"
       - $ref: "#/components/parameters/smallerThanParam"
       - $ref: "#/components/parameters/greaterThanParam"
@@ -12624,6 +15282,9 @@ paths:
       - $ref: "#/components/parameters/offsetParam"
       - $ref: "#/components/parameters/orderParam"
       - $ref: "#/components/parameters/countParam"
+      - $ref: "#/components/parameters/includeCountParam"
+      - $ref: "#/components/parameters/keysetParam"
+      - $ref: "#/components/parameters/cursorParam"
       - $ref: "#/components/parameters/others"
       - $ref: "#/components/parameters/smallerThanParam"
       - $ref: "#/components/parameters/greaterThanParam"
@@ -15156,6 +17817,7 @@ paths:
         - $ref: "#/components/parameters/reports_limit"
         - $ref: "#/components/parameters/reports_offset"
         - $ref: "#/components/parameters/reports_pos_types"
+        - $ref: "#/components/parameters/reports_devices"
         - $ref: "#/components/parameters/reports_export"
 
 
@@ -15769,6 +18431,9 @@ paths:
         - $ref: "#/components/parameters/offsetParam"
         - $ref: "#/components/parameters/orderParam"
         - $ref: "#/components/parameters/countParam"
+        - $ref: "#/components/parameters/includeCountParam"
+        - $ref: "#/components/parameters/keysetParam"
+        - $ref: "#/components/parameters/cursorParam"
         - $ref: "#/components/parameters/others"
 
   '/intents/generate':
@@ -16178,15 +18843,1077 @@ paths:
 
 components:
   securitySchemes:
+    cookieSession:
+      type: apiKey
+      in: cookie
+      name: __Host-payway_session
+      description: |-
+        Expiring opaque browser session resolved from the shared Redis store. Production attributes are HttpOnly,
+        Secure, SameSite=Lax, Path=/, no Domain, and a finite Max-Age matching the server-side session lifetime.
+        AUTH_ALLOW_INSECURE_DEV_COOKIE=true selects SameSite=None for an explicitly allowed localhost frontend while
+        retaining Secure, as required by browsers.
+        CORS origins are restricted when AUTH_ALLOWED_ORIGINS is configured; an unset value allows every supplied
+        origin by reflecting its exact value rather than returning a wildcard.
     userToken:
       type: apiKey
       in: header
       name: x-user-token
+      description: Backwards-compatible non-browser credential without cookie-session expiry. Browser clients use the HttpOnly session cookie.
     apiKey:
       type: apiKey
       in: header
       name: x-api-key
   schemas:
+    VendingCategoriesResponse:
+      type: object
+      properties:
+        id:
+          type: integer
+        organisation_id:
+          type: integer
+        parent_id:
+          type: integer
+          nullable: true
+        name:
+          type: string
+        description:
+          type: string
+          nullable: true
+        active:
+          type: boolean
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+        parent_name:
+          type: string
+          nullable: true
+
+    VendingProductsResponse:
+      type: object
+      properties:
+        id:
+          type: integer
+        organisation_id:
+          type: integer
+        category_id:
+          type: integer
+          nullable: true
+        sku:
+          type: string
+        name:
+          type: string
+        description:
+          type: string
+          nullable: true
+        package_size:
+          anyOf:
+            - type: number
+              nullable: true
+            - type: string
+        unit_of_measure:
+          type: string
+          nullable: true
+        unit_cost:
+          anyOf:
+            - type: number
+              nullable: true
+            - type: string
+        cost_currency_code:
+          type: string
+          nullable: true
+        barcode:
+          type: string
+          nullable: true
+        brand:
+          type: string
+          nullable: true
+        attributes:
+          type: object
+          additionalProperties: true
+        active:
+          type: boolean
+        image_object_key:
+          type: string
+          nullable: true
+        image_content_type:
+          type: string
+          nullable: true
+        image_etag:
+          type: string
+          nullable: true
+        image_updated_at:
+          type: string
+          nullable: true
+          format: date-time
+        image_url:
+          type: string
+          nullable: true
+        category_name:
+          type: string
+          nullable: true
+        created_by:
+          type: integer
+          nullable: true
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+
+    VendingPlanogramResponse:
+      type: object
+      properties:
+        id:
+          type: integer
+        kiosk_id:
+          type: integer
+        channel:
+          type: integer
+        label:
+          type: string
+          nullable: true
+        row_number:
+          type: integer
+          nullable: true
+        column_number:
+          type: integer
+          nullable: true
+        coil:
+          type: string
+          nullable: true
+        capacity:
+          type: integer
+        enabled:
+          type: boolean
+        metadata:
+          type: object
+          additionalProperties: true
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+        assignment:
+          type: object
+          nullable: true
+          properties:
+            product_id:
+              type: integer
+            par_level:
+              type: integer
+            low_stock_threshold:
+              type: integer
+            product:
+              type: object
+              properties:
+                id:
+                  type: integer
+                sku:
+                  type: string
+                name:
+                  type: string
+                image_object_key:
+                  type: string
+                  nullable: true
+                image_url:
+                  type: string
+                  nullable: true
+            price:
+              type: object
+              properties:
+                amount:
+                  anyOf:
+                    - type: number
+                    - type: string
+                currency_code:
+                  type: string
+            quantity:
+              type: integer
+
+    VendingInventoryResponse:
+      type: object
+      properties:
+        id:
+          type: integer
+        organisation_id:
+          type: integer
+        kiosk_id:
+          type: integer
+        slot_id:
+          type: integer
+        product_id:
+          type: integer
+        quantity:
+          type: integer
+        last_event_id:
+          type: integer
+          nullable: true
+        last_reconciled_at:
+          type: string
+          nullable: true
+          format: date-time
+        updated_at:
+          type: string
+          nullable: true
+          format: date-time
+        kiosk_name:
+          type: string
+        kiosk_uid:
+          type: string
+        channel:
+          type: integer
+        label:
+          type: string
+          nullable: true
+        capacity:
+          type: integer
+        sku:
+          type: string
+        product_name:
+          type: string
+        par_level:
+          type: integer
+        low_stock_threshold:
+          type: integer
+        low_stock:
+          type: boolean
+
+    VendingKioskCatalogResponse:
+      type: object
+      properties:
+        kiosk:
+          type: object
+          properties:
+            id:
+              type: integer
+            uid:
+              type: string
+            name:
+              type: string
+        slot:
+          type: object
+          properties:
+            id:
+              type: integer
+            channel:
+              type: integer
+            label:
+              type: string
+              nullable: true
+            capacity:
+              type: integer
+        product:
+          type: object
+          properties:
+            id:
+              type: integer
+            sku:
+              type: string
+            barcode:
+              type: string
+              nullable: true
+            brand:
+              type: string
+              nullable: true
+            name:
+              type: string
+            description:
+              type: string
+              nullable: true
+            package_size:
+              anyOf:
+                - type: number
+                  nullable: true
+                - type: string
+            unit_of_measure:
+              type: string
+              nullable: true
+            image_url:
+              type: string
+              format: uri
+              nullable: true
+        price:
+          type: object
+          properties:
+            amount:
+              anyOf:
+                - type: number
+                - type: string
+            currency_code:
+              type: string
+              pattern: ^[A-Z]{3}$
+        inventory:
+          type: object
+          properties:
+            quantity:
+              type: integer
+            in_stock:
+              type: boolean
+        selection:
+          type: object
+          description: Current channel, product and price selected for payment.
+          properties:
+            kiosk_id:
+              type: integer
+            slot_id:
+              type: integer
+            product_id:
+              type: integer
+            channel:
+              type: integer
+            amount:
+              anyOf:
+                - type: number
+                - type: string
+            currency_code:
+              type: string
+              pattern: ^[A-Z]{3}$
+      required: [ kiosk, slot, product, price, inventory, selection ]
+
+    VendingPlanogramChannelDeleteResponse:
+      type: object
+      properties:
+        kiosk_id:
+          type: integer
+          format: int64
+          minimum: 1
+        deleted_count:
+          type: integer
+          minimum: 0
+          maximum: 1
+        channel:
+          type: integer
+          minimum: 0
+          maximum: 2147483647
+      required: [ kiosk_id, deleted_count, channel ]
+
+    VendingVendsResponse:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+          minimum: 1
+        event_id:
+          type: string
+          format: uuid
+        organisation_id:
+          type: integer
+          format: int64
+          minimum: 1
+        kiosk_id:
+          type: integer
+          format: int64
+          minimum: 1
+        channel:
+          type: integer
+          minimum: 0
+          nullable: true
+        slot_id:
+          type: integer
+          format: int64
+          minimum: 1
+          nullable: true
+        product_id:
+          type: integer
+          format: int64
+          minimum: 1
+          nullable: true
+        transaction_id:
+          type: integer
+          format: int64
+          minimum: 1
+          nullable: true
+        transaction_timestamp:
+          type: integer
+          format: int64
+          minimum: 0
+          nullable: true
+        mapping_status:
+          type: string
+          enum: [ mapped, no_slot, no_product, invalid_channel ]
+        quantity:
+          type: integer
+          minimum: 1
+        vend_succeeded:
+          type: boolean
+        dispense_result_code:
+          type: integer
+          format: int64
+          nullable: true
+        vend_occurred_at:
+          type: string
+          format: date-time
+        time_source:
+          type: string
+        payment_method:
+          type: string
+          enum: [ payway, cash, external, unknown ]
+        product_name_snapshot:
+          type: string
+          nullable: true
+        sku_snapshot:
+          type: string
+          nullable: true
+        configured_unit_price:
+          anyOf:
+            - type: number
+              nullable: true
+            - type: string
+              pattern: ^-?[0-9]+(\.[0-9]+)?$
+        configured_currency_code:
+          type: string
+          nullable: true
+        actual_amount:
+          anyOf:
+            - type: number
+              nullable: true
+            - type: string
+              pattern: ^-?[0-9]+(\.[0-9]+)?$
+        actual_currency_code:
+          type: string
+          pattern: ^[A-Z]{3}$
+          nullable: true
+        unit_cost:
+          anyOf:
+            - type: number
+              nullable: true
+            - type: string
+              pattern: ^-?[0-9]+(\.[0-9]+)?$
+        cost_currency_code:
+          type: string
+          nullable: true
+        price_variance:
+          anyOf:
+            - type: number
+              nullable: true
+            - type: string
+              pattern: ^-?[0-9]+(\.[0-9]+)?$
+        gross_margin:
+          anyOf:
+            - type: number
+              nullable: true
+            - type: string
+              pattern: ^-?[0-9]+(\.[0-9]+)?$
+        created_at:
+          type: string
+          format: date-time
+        status_codes:
+          type: object
+          nullable: true
+          required: [ id, code, name, color, success, refund_sale, active ]
+          properties:
+            id:
+              type: integer
+              format: int64
+              minimum: 1
+            code:
+              type: integer
+            name:
+              type: string
+            color:
+              type: string
+              nullable: true
+            success:
+              type: boolean
+              nullable: true
+            refund_sale:
+              type: boolean
+              nullable: true
+            active:
+              type: boolean
+              nullable: true
+        transactions:
+          type: object
+          nullable: true
+          required: [ id, timestamp, organisation_id, kiosk_id, amount, currency_code, payment_id, payment_reference,
+                      acknowledged, time ]
+          properties:
+            id:
+              type: integer
+              format: int64
+              minimum: 1
+            timestamp:
+              type: integer
+              format: int64
+            organisation_id:
+              type: integer
+              format: int64
+              minimum: 1
+            kiosk_id:
+              type: integer
+              format: int64
+              minimum: 1
+            amount:
+              anyOf:
+                - type: number
+                  nullable: true
+                - type: string
+                  pattern: ^-?[0-9]+(\.[0-9]+)?$
+            currency_code:
+              type: string
+              nullable: true
+            payment_id:
+              type: string
+              nullable: true
+            payment_reference:
+              type: string
+              nullable: true
+            acknowledged:
+              type: integer
+              nullable: true
+            time:
+              type: string
+              format: date-time
+              nullable: true
+        organisations:
+          type: object
+          required: [ id, name, currency_code ]
+          properties:
+            id:
+              type: integer
+              format: int64
+              minimum: 1
+            name:
+              type: string
+            currency_code:
+              type: string
+        kiosks:
+          type: object
+          required: [ id, name, uid ]
+          properties:
+            id:
+              type: integer
+              format: int64
+              minimum: 1
+            name:
+              type: string
+            uid:
+              type: string
+      required: [ id, event_id, organisation_id, kiosk_id, channel, slot_id, product_id, transaction_id, transaction_timestamp,
+                  mapping_status, quantity, vend_succeeded, dispense_result_code, vend_occurred_at, time_source, payment_method,
+                  product_name_snapshot, sku_snapshot, configured_unit_price, configured_currency_code, actual_amount, actual_currency_code,
+                  unit_cost, cost_currency_code, price_variance, gross_margin, created_at, status_codes, transactions, organisations,
+                  kiosks ]
+
+    VendingInventoryEventsResponse:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+          minimum: 1
+        organisation_id:
+          type: integer
+          format: int64
+          minimum: 1
+        kiosk_id:
+          type: integer
+          format: int64
+          minimum: 1
+        slot_id:
+          type: integer
+          format: int64
+          minimum: 1
+          nullable: true
+        product_id:
+          type: integer
+          format: int64
+          minimum: 1
+          nullable: true
+        event_type:
+          type: string
+          enum: [ opening, vend, restock, count_adjustment, waste, expiry, manual_adjustment, product_change ]
+        quantity_delta:
+          type: integer
+        occurred_at:
+          type: string
+          format: date-time
+        vend_id:
+          type: integer
+          format: int64
+          minimum: 1
+          nullable: true
+        actor_user_id:
+          type: integer
+          format: int64
+          minimum: 1
+          nullable: true
+        source:
+          type: string
+        idempotency_key:
+          type: string
+          nullable: true
+        reason:
+          type: string
+          nullable: true
+        unit_cost:
+          anyOf:
+            - type: number
+              nullable: true
+            - type: string
+              pattern: ^-?[0-9]+(\.[0-9]+)?$
+        cost_currency_code:
+          type: string
+          nullable: true
+          pattern: ^[A-Z]{3}$
+        metadata:
+          type: object
+          additionalProperties: true
+        created_at:
+          type: string
+          format: date-time
+        organisations:
+          type: object
+          required: [ id, name, currency_code ]
+          properties:
+            id:
+              type: integer
+              format: int64
+              minimum: 1
+            name:
+              type: string
+            currency_code:
+              type: string
+        kiosks:
+          type: object
+          required: [ id, name, uid ]
+          properties:
+            id:
+              type: integer
+              format: int64
+              minimum: 1
+            name:
+              type: string
+            uid:
+              type: string
+        vending_slots:
+          type: object
+          required: [ id, kiosk_id, channel, label, product_id, capacity ]
+          properties:
+            id:
+              type: integer
+              format: int64
+              minimum: 1
+            kiosk_id:
+              type: integer
+              format: int64
+              minimum: 1
+            channel:
+              type: integer
+              minimum: 0
+            label:
+              type: string
+              nullable: true
+            product_id:
+              type: integer
+              format: int64
+              minimum: 1
+              nullable: true
+            capacity:
+              type: integer
+          nullable: true
+        vending_products:
+          type: object
+          required: [ id, sku, name ]
+          properties:
+            id:
+              type: integer
+              format: int64
+              minimum: 1
+            sku:
+              type: string
+            name:
+              type: string
+          nullable: true
+        vending_vends:
+          type: object
+          nullable: true
+          required: [ id, event_id, channel, quantity, payment_method, vend_succeeded, dispense_result_code, vend_occurred_at ]
+          properties:
+            id:
+              type: integer
+              format: int64
+              minimum: 1
+            event_id:
+              type: string
+              format: uuid
+            channel:
+              type: integer
+              nullable: true
+            quantity:
+              type: integer
+            payment_method:
+              type: string
+            vend_succeeded:
+              type: boolean
+              nullable: true
+            dispense_result_code:
+              type: integer
+              format: int64
+              nullable: true
+            vend_occurred_at:
+              type: string
+              format: date-time
+        users:
+          type: object
+          nullable: true
+          required: [ id, displayname ]
+          properties:
+            id:
+              type: integer
+              format: int64
+              minimum: 1
+            displayname:
+              type: string
+              nullable: true
+      required: [ id, organisation_id, kiosk_id, slot_id, product_id, event_type, quantity_delta, occurred_at, vend_id,
+                  actor_user_id, source, idempotency_key, reason, unit_cost, cost_currency_code, metadata, created_at, organisations,
+                  kiosks, vending_slots, vending_products, vending_vends, users ]
+
+    VendingAlertsResponse:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+          minimum: 1
+        organisation_id:
+          type: integer
+          minimum: 1
+        kiosk_id:
+          type: integer
+          minimum: 1
+        issue:
+          type: string
+          minLength: 1
+          maxLength: 128
+          pattern: .*\S.*
+          description: Stable issue code. Known values include motor_fault, low_stock, no_slot, no_product, invalid_channel;
+            other issue strings are allowed.
+          example: no_product
+        slot_id:
+          type: integer
+          format: int64
+          minimum: 1
+          nullable: true
+        channel_id:
+          type: integer
+          minimum: 0
+          description: Kiosk-local channel number. May be unknown for invalid_channel alerts.
+          nullable: true
+        severity:
+          type: string
+          enum: [ Info, Warning, Critical ]
+        title:
+          type: string
+          minLength: 1
+          maxLength: 250
+          pattern: .*\S.*
+        message:
+          type: string
+          nullable: true
+        metadata:
+          type: object
+          additionalProperties: true
+          default: { }
+        status:
+          type: string
+          enum: [ Open, Acknowledged, Resolved, Suppressed ]
+        first_detected:
+          type: string
+          format: date-time
+        last_detected:
+          type: string
+          format: date-time
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+        acknowledged_at:
+          type: string
+          format: date-time
+          nullable: true
+        resolved_at:
+          type: string
+          format: date-time
+          nullable: true
+        acknowledged_by:
+          type: integer
+          format: int64
+          minimum: 1
+          nullable: true
+        resolved_by:
+          type: integer
+          format: int64
+          minimum: 1
+          nullable: true
+        updated_by:
+          type: integer
+          format: int64
+          minimum: 1
+          nullable: true
+        suppressions:
+          type: array
+          items:
+            $ref: "#/components/schemas/VendingAlertSuppressionsResponse"
+      required: [ id, organisation_id, kiosk_id, issue, status, severity, title, first_detected, last_detected ]
+
+    VendingAlertHistoryResponse:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+          minimum: 1
+        alert_id:
+          type: integer
+          format: int64
+          minimum: 1
+        event:
+          type: string
+          enum: [ created, status_changed, suppression_created, suppression_removed ]
+        old_status:
+          type: string
+          enum: [ Open, Acknowledged, Resolved, Suppressed ]
+          nullable: true
+        new_status:
+          type: string
+          enum: [ Open, Acknowledged, Resolved, Suppressed ]
+          nullable: true
+        actor_id:
+          type: integer
+          format: int64
+          minimum: 1
+          nullable: true
+        details:
+          type: object
+          additionalProperties: true
+        created_at:
+          type: string
+          format: date-time
+
+    VendingAlertSuppressionsResponse:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+          minimum: 1
+        alert_id:
+          type: integer
+          format: int64
+          minimum: 1
+        organisation_id:
+          type: integer
+          minimum: 1
+        kiosk_id:
+          type: integer
+          minimum: 1
+        issue:
+          type: string
+          minLength: 1
+          maxLength: 128
+          pattern: .*\S.*
+          description: Stable issue code. Known values include motor_fault, low_stock, no_slot, no_product, invalid_channel;
+            other issue strings are allowed.
+          example: no_product
+        slot_id:
+          type: integer
+          format: int64
+          minimum: 1
+          nullable: true
+        channel_id:
+          type: integer
+          minimum: 0
+          description: Kiosk-local channel number. May be unknown for invalid_channel alerts.
+          nullable: true
+        ends_at:
+          type: string
+          format: date-time
+          nullable: true
+        reason:
+          type: string
+          nullable: true
+        created_by:
+          type: integer
+          format: int64
+          minimum: 1
+          nullable: true
+        created_at:
+          type: string
+          format: date-time
+        active:
+          type: boolean
+
+    VendingRecordCountResponse:
+      type: object
+      properties:
+        record_count:
+          oneOf:
+            - type: integer
+            - type: string
+      required: [ record_count ]
+
+    VendingTransactionItem:
+      type: object
+      nullable: true
+      properties:
+        id:
+          type: integer
+        event_id:
+          type: string
+          format: uuid
+        quantity:
+          type: integer
+        payment_method:
+          type: string
+        mapping_status:
+          type: string
+        channel:
+          type: integer
+          nullable: true
+        slot_id:
+          type: integer
+          nullable: true
+        vend_succeeded:
+          type: boolean
+          nullable: true
+        dispense_result_code:
+          type: integer
+          format: int64
+          nullable: true
+        vend_occurred_at:
+          type: string
+          format: date-time
+        product:
+          type: object
+          nullable: true
+          properties:
+            id:
+              type: integer
+              nullable: true
+            sku:
+              type: string
+              nullable: true
+            name:
+              type: string
+              nullable: true
+        configured_price:
+          $ref: "#/components/schemas/VendingMoney"
+        actual_price:
+          $ref: "#/components/schemas/VendingMoney"
+        cost:
+          $ref: "#/components/schemas/VendingMoney"
+        price_variance:
+          type: number
+          nullable: true
+        gross_margin:
+          type: number
+          nullable: true
+
+    VendingMoney:
+      type: object
+      properties:
+        amount:
+          type: number
+          nullable: true
+        currency:
+          type: string
+          nullable: true
+          pattern: ^[A-Z]{3}$
+
+    VendingInventoryEventResponse:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+          minimum: 1
+        organisation_id:
+          type: integer
+          format: int64
+          minimum: 1
+        kiosk_id:
+          type: integer
+          format: int64
+          minimum: 1
+        slot_id:
+          type: integer
+          format: int64
+          minimum: 1
+          nullable: true
+        product_id:
+          type: integer
+          format: int64
+          minimum: 1
+          nullable: true
+        event_type:
+          type: string
+          enum: [ opening, vend, restock, count_adjustment, waste, expiry, manual_adjustment, product_change ]
+        quantity_delta:
+          type: integer
+        occurred_at:
+          type: string
+          format: date-time
+        vend_id:
+          type: integer
+          format: int64
+          minimum: 1
+          nullable: true
+        actor_user_id:
+          type: integer
+          format: int64
+          minimum: 1
+          nullable: true
+        source:
+          type: string
+        idempotency_key:
+          type: string
+          nullable: true
+        reason:
+          type: string
+          nullable: true
+        unit_cost:
+          anyOf:
+            - type: number
+              nullable: true
+            - type: string
+              pattern: ^-?[0-9]+(\.[0-9]+)?$
+        cost_currency_code:
+          type: string
+          nullable: true
+          pattern: ^[A-Z]{3}$
+        metadata:
+          type: object
+          additionalProperties: true
+        created_at:
+          type: string
+          format: date-time
+      required: [ id, organisation_id, kiosk_id, slot_id, product_id, event_type, quantity_delta, occurred_at, vend_id,
+                  actor_user_id, source, idempotency_key, reason, unit_cost, cost_currency_code, metadata, created_at ]
+
+    VendingAlertDetectionResponse:
+      type: object
+      properties:
+        outcome:
+          type: string
+          enum: [ created, updated, suppressed ]
+        alert:
+          anyOf:
+            - $ref: "#/components/schemas/VendingAlertsResponse"
+            - type: object
+              nullable: true
+              enum: [ null ]
+      required: [ outcome, alert ]
+
     AccessResponse:
       type: object
       properties:
@@ -16280,6 +20007,18 @@ components:
           type: string
         organisation_logo:
           type: string
+    SupportResponse:
+      type: object
+      properties:
+        contact_number:
+          type: string
+          nullable: true
+        support_contact_number:
+          type: string
+          nullable: true
+        support_email:
+          type: string
+          nullable: true
     UsersResponse:
       type: object
       properties:
@@ -16474,6 +20213,54 @@ components:
                 type: integer
               displayname:
                 type: string
+    AuthenticationEnvelope:
+      type: object
+      required: [ success, data, timestamp ]
+      properties:
+        success:
+          type: boolean
+          enum: [ true ]
+        data:
+          type: object
+          required: [ user, access, roles ]
+          properties:
+            user:
+              type: array
+              items:
+                $ref: "#/components/schemas/AuthenticationResponse"
+            access:
+              type: array
+              items:
+                $ref: "#/components/schemas/UsersAccessResponse"
+            roles:
+              type: array
+              items:
+                $ref: "#/components/schemas/RolesResponse"
+            preferences:
+              type: array
+              items:
+                $ref: "#/components/schemas/PreferencesResponse"
+            support:
+              $ref: "#/components/schemas/SupportResponse"
+        timestamp:
+          type: integer
+          format: int64
+    MessageResponse:
+      type: object
+      required: [ success, data, timestamp ]
+      properties:
+        success:
+          type: boolean
+          enum: [ true ]
+        data:
+          type: object
+          required: [ message ]
+          properties:
+            message:
+              type: string
+        timestamp:
+          type: integer
+          format: int64
     AuthenticationResponse:
       type: object
       properties:
@@ -16481,7 +20268,7 @@ components:
           type: integer
         token:
           type: string
-          description: x-user-token used in all endpoints.
+          description: Present only for backwards-compatible non-browser login; send as `x-user-token`. It has no cookie-session TTL.
         contact_number:
           type: string
         currency:
@@ -17790,6 +21577,20 @@ components:
               type: boolean
             refund:
               type: boolean
+        status_codes:
+          type: object
+          description: Status decoration returned by the transaction endpoint.
+          properties:
+            id:
+              type: integer
+            name:
+              type: string
+            code:
+              type: integer
+            success:
+              type: boolean
+            refund:
+              type: boolean
         providers:
           type: object
           properties:
@@ -17840,6 +21641,8 @@ components:
               type: string
             currency_code:
               type: string
+        vending_item:
+          $ref: "#/components/schemas/VendingTransactionItem"
     CustomerTransactionsResponse:
       type: object
       properties:
@@ -18075,6 +21878,26 @@ components:
               type: string
             logo_url:
               type: string
+    UsersExportsResponse:
+      type: object
+      properties:
+        name:
+          type: string
+        url:
+          type: string
+        created_at:
+          type: string
+        expire_at:
+          type: string
+        users:
+          type: object
+          properties:
+            id:
+              type: integer
+            displayname:
+              type: string
+            active:
+              type: boolean
     TemplatesResponse:
       type: object
       properties:
@@ -19352,9 +23175,9 @@ components:
       example:
         {
           "success": false,
-          "error": "Account not found or setup correctly.",
-          "details": "x-user-token: undefined",
-          "type": "internal",
+          "error": "Session not found, or has expired.",
+          "details": null,
+          "type": "auth_session_invalid",
           "timestamp": 1723108298846
         }
     ErrorResponse:
@@ -19384,6 +23207,7 @@ components:
     numberIndex:
       type: integer
       minimum: 1
+      maximum: 9007199254740991
     selectAll:
       type: string
       enum:
@@ -19465,11 +23289,30 @@ components:
       required: true
       schema:
         allOf:
-          - $ref: "#/components/schemas/numberIndex"
+          - type: integer
+            format: int32
+            minimum: 1
       examples:
         id:
           value: 12
           summary: Search by specific kiosk
+    kioskIdAllParam:
+      in: path
+      name: kiosk_id
+      required: true
+      schema:
+        oneOf:
+          - type: integer
+            format: int32
+            minimum: 1
+          - $ref: "#/components/schemas/selectAll"
+      examples:
+        id:
+          value: 12
+          summary: Search by specific kiosk
+        all:
+          value: '_all'
+          summary: Search by all accessible kiosks
     cardUidParam:
       in: path
       name: card_number
@@ -19527,6 +23370,7 @@ components:
       schema:
         type: integer
         minimum: 0
+        maximum: 9007199254740991
       example: 1
 
     limitParam:
@@ -19535,7 +23379,8 @@ components:
       required: false
       schema:
         type: integer
-        minimum: 0
+        minimum: 1
+        maximum: 2000
       example: 3
 
     orderParam:
@@ -19545,11 +23390,11 @@ components:
       schema:
         anyOf:
           - type: string
-            pattern: ^[A-Za-z\._]+:(asc|desc)$
+            pattern: '^[A-Za-z_][A-Za-z0-9_$]*(\.[A-Za-z_][A-Za-z0-9_$]*)*:(asc|desc)( nulls (first|last))?$'
           - type: array
             items:
               type: string
-              pattern: ^[A-Za-z\._]+:(asc|desc)$
+              pattern: '^[A-Za-z_][A-Za-z0-9_$]*(\.[A-Za-z_][A-Za-z0-9_$]*)*:(asc|desc)( nulls (first|last))?$'
       examples:
         asc:
           value: "field:asc"
@@ -19731,9 +23576,97 @@ components:
         type: boolean
       example: true
 
+    includeCountParam:
+      in: query
+      name: include_count
+      required: false
+      description: Set to false to skip the pagination total count. When omitted, legacy offset page 0 requests still include it.
+      schema:
+        type: boolean
+      example: false
+
+    keysetParam:
+      in: query
+      name: keyset
+      required: false
+      description: Enables indexed keyset pagination and has_more metadata. Requires limit and deterministic ordering; non-unique sorts need a tie-breaker.
+      schema:
+        type: boolean
+      example: true
+
+    cursorParam:
+      in: query
+      name: cursor
+      required: false
+      description: Keyset cursor. Use a tie-breaker for non-unique sort fields; cursor fields must match the leading order_by entries.
+      style: deepObject
+      explode: true
+      schema:
+        type: object
+        required:
+          - field
+          - value
+          - direction
+        properties:
+          field:
+            type: string
+            pattern: ^[A-Za-z_][A-Za-z0-9_$]*(\.[A-Za-z_][A-Za-z0-9_$]*)*$
+          value:
+            anyOf:
+              - type: string
+              - type: number
+              - type: boolean
+          direction:
+            type: string
+            enum: [ asc, desc ]
+          tie_breaker_field:
+            type: string
+            pattern: ^[A-Za-z_][A-Za-z0-9_$]*(\.[A-Za-z_][A-Za-z0-9_$]*)*$
+          tie_breaker_value:
+            anyOf:
+              - type: string
+              - type: number
+              - type: boolean
+
+    vendingKioskScopeParam:
+      name: kiosks.id
+      in: query
+      required: false
+      description: Use with _all to select specific kiosks you can access.
+      schema:
+        anyOf:
+          - type: integer
+            format: int32
+            minimum: 1
+          - type: string
+            pattern: ^0*[1-9][0-9]{0,9}(,0*[1-9][0-9]{0,9})*$
+          - type: array
+            minItems: 1
+            items:
+              type: integer
+              format: int32
+              minimum: 1
+      example: 69,68,70
+
+    whereParam:
+      in: query
+      name: where
+      style: deepObject
+      explode: true
+      description: >-
+        Filter by fields in the returned records. Use dot notation for fields in a related object,
+        such as kiosks.name. For an exact match, use where[kiosks.name][eq]=Main%20Lobby.
+        Use $and, $or or $not to combine conditions.
+      schema:
+        type: object
+        additionalProperties: true
+
     others:
       in: query
       name: field_name
+      description: >-
+        Replace field_name with a field from the returned records. For a related object, use a name
+        such as kiosks.name, for example kiosks.name=Main%20Lobby.
       schema:
         additionalProperties: true
       examples:
@@ -19977,6 +23910,5 @@ components:
           value: "ZAR,USD"
           summary: Search by specified currency code.
 security:
+  - cookieSession: [ ]
   - userToken: [ ]
-
-
